@@ -109,7 +109,7 @@
 
 ## 授權與聲明
 
-這裡提供安裝檔和自動更新，不含原始碼。
+Copyright (C) 2026 yuli103。原始碼以 [GNU GPL 3.0](LICENSE) 公開：可以自由使用、修改和散布，散布改作的版本時也要用同樣的授權公開原始碼。開發方式見 [CONTRIBUTING.md](CONTRIBUTING.md)，第三方內容的授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 - 歌詞來自 LRCLIB 和 AMLL TTML DB，著作權屬於原作者。
 - 圖示來自 [Lucide](https://lucide.dev)（ISC 授權）。

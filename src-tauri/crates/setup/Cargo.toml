@@ -1,0 +1,25 @@
+[package]
+name = "setup"
+version = "0.0.0"
+description = "自己畫的安裝畫面，實際安裝交給包在裡面的 NSIS 安裝檔"
+edition = "2021"
+license = "GPL-3.0-only"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+render = { path = "../render" }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+]
+
+[build-dependencies]
+tauri-winres = "0.3"

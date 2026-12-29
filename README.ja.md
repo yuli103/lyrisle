@@ -109,7 +109,7 @@ Lyrisle の 1.7.0 までの名前です。1.2.3 以降には更新が届き、�
 
 ## ライセンスと注意事項
 
-ここではインストーラーと自動更新を配布しています。ソースコードは含まれていません。
+Copyright (C) 2026 yuli103。ソースコードは [GNU GPL 3.0](LICENSE) で公開しています。自由に使用、改変、再配布できますが、改変版を配布するときは同じライセンスでソースコードを公開する必要があります。開発方法は [CONTRIBUTING.md](CONTRIBUTING.md)（繁体字中国語）、第三者のライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご覧ください。
 
 - 歌詞は LRCLIB と AMLL TTML DB から取得しています。著作権はそれぞれの権利者に帰属します。
 - アイコンは [Lucide](https://lucide.dev)（ISC ライセンス）のものです。

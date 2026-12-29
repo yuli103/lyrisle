@@ -109,7 +109,7 @@ See the [latest release](https://github.com/yuli103/lyrisle/releases/latest) for
 
 ## Credits and notices
 
-This repository hosts the installer and automatic updates. It does not contain the source code.
+Copyright (C) 2026 yuli103. The source code is available under the [GNU GPL 3.0](LICENSE): you may use, modify and share it, and if you distribute a modified version you must publish its source under the same license. See [CONTRIBUTING.md](CONTRIBUTING.md) for development (in Traditional Chinese) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
 
 - Lyrics come from LRCLIB and AMLL TTML DB. Copyright belongs to their respective owners.
 - Icons are from [Lucide](https://lucide.dev) (ISC License).

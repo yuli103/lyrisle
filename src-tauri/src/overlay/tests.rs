@@ -1,0 +1,1706 @@
+//! 整個畫面的離屏繪製。圖存在 target/preview，排版改過之後可以看一遍。
+
+use super::{adjust_lead, geometry::Tool, morph, scene::Scene, wanted_layout, Others, Step};
+use crate::{
+    render::{
+        lang,
+        painter::{Picture, Text},
+        testing::{back, save, Bench},
+    },
+    settings::{Layout, Settings},
+};
+use lyrics::{
+    demo,
+    session::{Lyrics, Status},
+    timing::finish,
+    tracker::Snapshot,
+    Line, Word,
+};
+
+const START: f64 = 1000.0;
+
+fn settings(layout: Layout, locked: bool) -> Settings {
+    Settings {
+        layout,
+        locked,
+        font: "auto".into(),
+        ..Default::default()
+    }
+}
+
+/// 一首正在播的歌
+fn scene(settings: Settings, status: Status, lines: Vec<Line>) -> Scene {
+    let mut scene = Scene::new(settings);
+    let snapshot = Snapshot {
+        title: "示範曲".into(),
+        artist: "Demo".into(),
+        duration: demo::DURATION,
+        updated_at: START * 1000.0,
+        playing: true,
+        ..Default::default()
+    };
+    scene.tracker.update(Some(&snapshot), START * 1000.0);
+    let (lines, timing) = finish(&lines, demo::DURATION);
+    scene.set_lyrics(Lyrics {
+        status,
+        lines,
+        timing,
+        index: Some(0),
+        count: 3,
+        ..Default::default()
+    });
+    scene
+}
+
+fn japanese() -> Vec<Line> {
+    let line = |time: f64, text: &str| Line {
+        time,
+        text: text.into(),
+        words: Some(vec![Word {
+            time,
+            end: time + 3.0,
+            text: text.into(),
+        }]),
+        ..Default::default()
+    };
+    vec![
+        line(1.0, "窓の外に小さな風が吹く"),
+        line(5.0, "午後3時15分、駅前で「またね」と手を振った"),
+        line(9.0, "静かな夜だ!(もう少し)"),
+        line(13.0, "明日の朝まで歩いていこう"),
+    ]
+}
+
+/// 畫 t 秒時的樣子；先走過前面的時間，動畫才會到位
+fn shot(bench: &mut Bench, scene: &mut Scene, name: &str, css: (u32, u32), scale: f32, t: f64) {
+    let size = ((css.0 as f32 * scale) as u32, (css.1 as f32 * scale) as u32);
+    let photo = back(size, |x, y| {
+        let v = |f: f32, p: f32| (((x * f + y * 0.011 + p).sin() * 0.5 + 0.5) * 110.0 + 70.0) as u8;
+        [v(0.006, 0.0), v(0.009, 2.0), v(0.004, 4.0)]
+    });
+    let glass = scene.settings.material == "glass";
+    if glass {
+        bench.look(&photo, size);
+    }
+    let text = &bench.painter.text;
+    scene.picture(text, size, scale, glass, START + t - 2.0);
+    scene.picture(text, size, scale, glass, START + t - 1.5);
+    let picture = scene.picture(text, size, scale, glass, START + t);
+    save(name, size, &bench.render(&photo, &picture));
+}
+
+#[test]
+fn previews() {
+    let bench = &mut Bench::new();
+    let classic = |locked| settings(Layout::Classic, locked);
+    let mincho = |locked| settings(Layout::Mincho, locked);
+    let demo = |s: Settings| scene(s, Status::Ok, demo::lines());
+
+    shot(
+        bench,
+        &mut demo(classic(false)),
+        "classic-unlocked",
+        (900, 300),
+        1.25,
+        11.5,
+    );
+    shot(
+        bench,
+        &mut demo(classic(true)),
+        "classic-locked",
+        (900, 300),
+        1.25,
+        19.5,
+    );
+    shot(
+        bench,
+        &mut demo(classic(true)),
+        "classic-rest",
+        (600, 200),
+        1.25,
+        24.5,
+    );
+    let glass = Settings {
+        material: "glass".into(),
+        font: "kai".into(),
+        font_size: 40,
+        ..classic(false)
+    };
+    shot(
+        bench,
+        &mut demo(glass),
+        "classic-glass",
+        (900, 300),
+        1.25,
+        4.2,
+    );
+    let small = Settings {
+        font_size: 18,
+        ..classic(false)
+    };
+    shot(
+        bench,
+        &mut demo(small.clone()),
+        "classic-small",
+        (420, 140),
+        1.25,
+        11.5,
+    );
+    let mut tiny = demo(small);
+    tiny.pointer = Some((20.0, 20.0));
+    shot(
+        bench,
+        &mut tiny,
+        "classic-tiny-hover",
+        (300, 60),
+        1.25,
+        11.5,
+    );
+
+    let tate = |s: Settings| scene(s, Status::Ok, japanese());
+    shot(
+        bench,
+        &mut tate(mincho(false)),
+        "mincho-unlocked",
+        (340, 700),
+        1.25,
+        7.0,
+    );
+    shot(
+        bench,
+        &mut tate(mincho(true)),
+        "mincho-locked",
+        (340, 500),
+        1.25,
+        10.5,
+    );
+    let glass = Settings {
+        material: "glass".into(),
+        font_size: 44,
+        ..mincho(true)
+    };
+    shot(
+        bench,
+        &mut tate(glass),
+        "mincho-glass",
+        (340, 500),
+        1.25,
+        10.5,
+    );
+
+    let mut waiting = scene(classic(false), Status::Loading, Vec::new());
+    shot(bench, &mut waiting, "status", (900, 300), 1.25, 1.0);
+    let mut waiting = scene(mincho(false), Status::Missing, Vec::new());
+    shot(bench, &mut waiting, "status-mincho", (340, 700), 1.25, 1.0);
+
+    // 提前和字體的名稱會讓工具列變長，用最擠的情況看
+    for code in ["en", "ja"] {
+        lang::set(code);
+        let small = Settings {
+            font: "hand".into(),
+            font_size: 18,
+            ..classic(false)
+        };
+        let mut s = demo(small);
+        s.song_lead = -0.3;
+        shot(
+            bench,
+            &mut s,
+            &format!("{code}-small"),
+            (420, 140),
+            1.25,
+            11.5,
+        );
+        let mut idle = scene(classic(false), Status::Idle, Vec::new());
+        shot(
+            bench,
+            &mut idle,
+            &format!("{code}-idle"),
+            (900, 300),
+            1.25,
+            1.0,
+        );
+        let mut idle = scene(mincho(false), Status::Idle, Vec::new());
+        shot(
+            bench,
+            &mut idle,
+            &format!("{code}-idle-mincho"),
+            (340, 700),
+            1.25,
+            1.0,
+        );
+    }
+    lang::set("zh");
+
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    for (name, css, layout) in [
+        ("cover-wide", (900, 300), Layout::Classic),
+        ("cover-square", (360, 340), Layout::Classic),
+        ("cover-mincho", (340, 700), Layout::Mincho),
+    ] {
+        let mut s = scene(settings(layout, false), Status::Loading, Vec::new());
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        shot(bench, &mut s, name, css, 1.25, 3.0);
+    }
+    for (font, _) in [
+        ("gothic", 0),
+        ("mincho", 0),
+        ("round", 0),
+        ("kai", 0),
+        ("hand", 0),
+    ] {
+        let s = Settings {
+            font: font.into(),
+            ..classic(true)
+        };
+        shot(
+            bench,
+            &mut demo(s.clone()),
+            &format!("font-{font}"),
+            (520, 220),
+            1.25,
+            11.5,
+        );
+        let line = |time: f64, text: &str| Line {
+            time,
+            text: text.into(),
+            ..Default::default()
+        };
+        let lines = vec![
+            Line {
+                end: Some(5.0),
+                ..line(1.0, "夜燈一盞一盞亮起來")
+            },
+            line(25.0, "把 3 個句子留給明天"),
+        ];
+        let mut chinese = scene(s, Status::Ok, lines);
+        shot(
+            bench,
+            &mut chinese,
+            &format!("font-{font}-zh"),
+            (520, 220),
+            1.25,
+            16.0,
+        );
+    }
+}
+
+/// 很多句的歌，看長視窗會不會太雜亂
+fn long_song(texts: &[&str]) -> Vec<Line> {
+    let line = |(i, text): (usize, &&str)| Line {
+        time: 1.0 + i as f64 * 4.0,
+        text: text.to_string(),
+        ..Default::default()
+    };
+    texts
+        .iter()
+        .cycle()
+        .take(12)
+        .enumerate()
+        .map(line)
+        .collect()
+}
+
+/// 每一句都有翻譯和讀音的歌
+fn noted() -> Vec<Line> {
+    const NOTES: [(&str, &str); 4] = [
+        (
+            "窗外吹著一陣小小的風",
+            "mado no soto ni chiisana kaze ga fuku",
+        ),
+        ("安靜的夜晚", "shizuka na yoru da"),
+        ("我們走到明天早上吧", "ashita no asa made aruite ikou"),
+        ("說聲再見，揮了揮手", "mata ne to te o futta"),
+    ];
+    let mut lines = long_song(&JAPANESE);
+    for (line, (translation, roman)) in lines.iter_mut().zip(NOTES.iter().cycle()) {
+        line.translation = Some(translation.to_string());
+        line.roman = Some(roman.to_string());
+    }
+    lines
+}
+
+const CHINESE: [&str; 4] = [
+    "夜燈一盞一盞亮起來",
+    "把句子留給明天",
+    "風吹過沒有關上的窗",
+    "我們慢慢走回家",
+];
+const JAPANESE: [&str; 4] = [
+    "窓の外に小さな風が吹く",
+    "静かな夜だ",
+    "明日の朝まで歩いていこう",
+    "またねと手を振った",
+];
+
+#[test]
+fn previews_of_long_windows() {
+    let bench = &mut Bench::new();
+    for (name, layout, css, words) in [
+        ("classic", Layout::Classic, (600, 900), CHINESE),
+        ("mincho", Layout::Mincho, (900, 420), JAPANESE),
+    ] {
+        for most in [3, 5, 0] {
+            let s = Settings {
+                max_lines: most,
+                ..settings(layout, true)
+            };
+            let mut long = scene(s, Status::Ok, long_song(&words));
+            shot(
+                bench,
+                &mut long,
+                &format!("lines-{name}-{most}"),
+                css,
+                1.0,
+                18.5,
+            );
+        }
+        // 剛換到下一句 0.15 秒，後面的句子還沒跟上
+        let s = Settings {
+            motion: "follow".into(),
+            ..settings(layout, true)
+        };
+        let mut long = scene(s, Status::Ok, long_song(&words));
+        let photo = back(css, |_, _| [70, 80, 90]);
+        for t in [15.0, 16.9, 17.01, 17.16] {
+            let text = &bench.painter.text;
+            let picture = long.picture(text, css, 1.0, false, START + t);
+            save(
+                &format!("follow-{name}"),
+                css,
+                &bench.render(&photo, &picture),
+            );
+        }
+    }
+}
+
+#[test]
+fn previews_of_fullscreen() {
+    let bench = &mut Bench::new();
+    let photo = |name: &str, paint: fn(f32, f32) -> [u8; 3]| {
+        let size = (600, 600);
+        save(name, size, &back(size, paint));
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/target/preview/");
+        std::fs::read(format!("{folder}{name}.png")).unwrap()
+    };
+    let colorful = photo("art-colorful", |x, y| match (x < 300.0, y < 260.0) {
+        (true, true) => [230, 90, 60],
+        (false, true) => [250, 200, 90],
+        (true, false) => [40, 90, 160],
+        _ => [120, 40, 110],
+    });
+    let bright = photo("art-bright", |x, y| {
+        if (x - 300.0).hypot(y - 300.0) < 120.0 {
+            [220, 60, 60]
+        } else {
+            [255, 255, 255]
+        }
+    });
+    let landscape = (1920, 1080);
+    let portrait = (1080, 1920);
+    let both = (Layout::Classic, CHINESE);
+    for (name, art, css, (layout, words), side) in [
+        ("side", Some(&colorful), landscape, both, true),
+        ("plain", Some(&colorful), landscape, both, false),
+        ("bright", Some(&bright), landscape, both, true),
+        ("no-art", None, landscape, both, true),
+        ("portrait", Some(&colorful), portrait, both, true),
+        (
+            "mincho",
+            Some(&colorful),
+            landscape,
+            (Layout::Mincho, JAPANESE),
+            true,
+        ),
+        (
+            "mincho-portrait",
+            Some(&colorful),
+            portrait,
+            (Layout::Mincho, JAPANESE),
+            true,
+        ),
+    ] {
+        let s = Settings {
+            fullscreen: true,
+            side_cover: side,
+            ..settings(layout, true)
+        };
+        let mut full = scene(s, Status::Ok, long_song(&words));
+        if let Some(art) = art {
+            bench.painter.set_art(art);
+            full.cover = Some(("示範曲".into(), "Demo".into()));
+        }
+        // 滑鼠剛動過，工具列還在
+        full.point(Some((900.0, 500.0)), START + 18.0);
+        shot(bench, &mut full, &format!("full-{name}"), css, 1.0, 18.5);
+    }
+}
+
+#[test]
+fn fullscreen_hides_its_controls() {
+    let bench = Bench::new();
+    let s = Settings {
+        fullscreen: true,
+        ..settings(Layout::Classic, true)
+    };
+    let mut full = scene(s, Status::Ok, long_song(&CHINESE));
+    full.cover = Some(("示範曲".into(), "Demo".into()));
+    let at = |full: &mut Scene, t: f64| {
+        full.picture(&bench.painter.text, (1920, 1080), 1.0, false, START + t)
+    };
+    full.point(Some((900.0, 500.0)), START + 5.0);
+    at(&mut full, 5.0);
+    assert!(at(&mut full, 6.0).bar.is_some());
+    // 一直停在同一個地方也算沒動
+    full.point(Some((900.0, 500.0)), START + 8.5);
+    at(&mut full, 8.5);
+    assert!(at(&mut full, 9.0).bar.is_none() && full.idle(START + 9.0));
+    full.point(Some((901.0, 500.0)), START + 9.1);
+    assert!(!full.idle(START + 9.1));
+}
+
+#[test]
+fn folding_the_cover_moves_everything_without_a_jump() {
+    let bench = Bench::new();
+    for (layout, words, full, size) in [
+        (Layout::Classic, CHINESE, true, (1920, 1080)),
+        (Layout::Classic, CHINESE, true, (1080, 1920)),
+        (Layout::Mincho, JAPANESE, true, (1920, 1080)),
+        (Layout::Mincho, JAPANESE, true, (1080, 1920)),
+        (Layout::Classic, CHINESE, false, (900, 300)),
+        (Layout::Mincho, JAPANESE, false, (340, 700)),
+    ] {
+        let name = format!("{layout:?} {size:?}");
+        let s = Settings {
+            fullscreen: full,
+            ..settings(layout, true)
+        };
+        let set = |s: &mut Scene, open: bool| {
+            (s.settings.side_cover, s.settings.window_cover) = (open, open);
+        };
+        let song = long_song(&words);
+        let mut s = scene(s, Status::Ok, song);
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        set(&mut s, true);
+        let at = |s: &mut Scene, t: f64| {
+            let p = s.picture(&bench.painter.text, size, 1.0, false, START + t);
+            let current = s.stage.rows[s.stage.current.unwrap()].text.clone();
+            let line = p.texts.iter().filter(|t| t.text == current);
+            let line = line.max_by(|a, b| a.paint.opacity.total_cmp(&b.paint.opacity));
+            let line = line.unwrap();
+            (
+                line.at,
+                line.paint.opacity,
+                p.art.map(|a| (a.rect.x, a.rect.y)),
+            )
+        };
+        // 同一句從 17 秒唱到 21 秒，中間不會換句
+        for t in [17.0, 17.5, 18.0] {
+            at(&mut s, t);
+        }
+        let open = at(&mut s, 18.1);
+        assert!(open.2.is_some(), "{name}");
+
+        // 收起到一半反悔，再收一次
+        let mut last = open;
+        for step in 0..150 {
+            match step {
+                0 | 25 => set(&mut s, false),
+                12 => set(&mut s, true),
+                _ => {}
+            }
+            let now = at(&mut s, 18.2 + step as f64 * 0.01);
+            let gone = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+            let most = size.0.max(size.1) as f32 * 0.06;
+            assert!(gone(now.0, last.0) < most, "{name} {step} {now:?} {last:?}");
+            assert!(now.1 >= 0.35, "{name} {step} 歌詞不能消失");
+            if let (Some(a), Some(b)) = (now.2, last.2) {
+                assert!(gone(a, b) < most * 1.5, "{name} {step} {a:?} {b:?}");
+            }
+            last = now;
+        }
+        assert!(last.2.is_none() && last.1 == 1.0, "{name}");
+        // 停下來的地方，和一開始就沒有封面時一樣
+        let mut plain = scene(s.settings.clone(), Status::Ok, long_song(&words));
+        for t in [17.0, 18.0] {
+            at(&mut plain, t);
+        }
+        let still = at(&mut plain, 19.8);
+        assert!(
+            (last.0 .0 - still.0 .0).abs() < 0.1,
+            "{name} {last:?} {still:?}"
+        );
+        assert!(
+            (last.0 .1 - still.0 .1).abs() < 0.1,
+            "{name} {last:?} {still:?}"
+        );
+        assert_ne!(open.0, last.0, "{name}");
+    }
+}
+
+/// 唱到一半的那句，前緣每隔一下的樣子
+#[test]
+fn previews_of_waves() {
+    let bench = &mut Bench::new();
+    for (layout, words, size) in [
+        (Layout::Classic, CHINESE, (420, 90)),
+        (Layout::Mincho, JAPANESE, (90, 420)),
+    ] {
+        for material in ["plain", "glass"] {
+            let s = Settings {
+                material: material.into(),
+                color: "#a5d8ff".into(),
+                font_size: 40,
+                max_lines: 1,
+                ..settings(layout, true)
+            };
+            let mut s = scene(s, Status::Ok, long_song(&words));
+            for (i, t) in [18.2, 18.4, 18.6].into_iter().enumerate() {
+                let name = format!("wave-{layout:?}-{material}-{i}");
+                shot(bench, &mut s, &name, size, 2.0, t);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_wave_rests_at_both_ends_and_when_paused() {
+    let bench = Bench::new();
+    let mut s = scene(
+        settings(Layout::Classic, true),
+        Status::Ok,
+        long_song(&CHINESE),
+    );
+    let mut at = |t: f64| {
+        let p = s.picture(&bench.painter.text, (900, 300), 1.0, false, START + t);
+        let now = p.texts.into_iter().find(|t| t.paint.dim == 1.0);
+        now.map(|t| t.paint)
+    };
+    at(17.0);
+    at(17.5);
+    let (early, later) = (at(18.4).unwrap(), at(18.5).unwrap());
+    assert!(early.wave[1] > 0.1 && early.wave != later.wave);
+    // 唱完了，整句都要亮著
+    assert_eq!(at(20.9).unwrap().wave, [0.0; 2]);
+    for step in 0..40 {
+        let paint = at(21.0 + step as f64 * 0.01);
+        assert!(
+            paint.is_none_or(|p| p.progress >= p.wave[1]),
+            "還沒唱的字不能先亮"
+        );
+    }
+}
+
+#[test]
+fn fullscreen_glass_refracts_its_own_background() {
+    let bench = &mut Bench::new();
+    let size = (1280, 720);
+    let mut seen = Vec::new();
+    for (name, color) in [("red", [230, 60, 50]), ("blue", [40, 90, 230])] {
+        let art = format!("art-{name}");
+        save(&art, (64, 64), &back((64, 64), |_, _| color));
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/target/preview/");
+        let art = std::fs::read(format!("{folder}{art}.png")).unwrap();
+        bench.painter.set_art(&art);
+        for material in ["glass", "plain"] {
+            let s = Settings {
+                fullscreen: true,
+                side_cover: false,
+                material: material.into(),
+                ..settings(Layout::Classic, true)
+            };
+            let mut s = scene(s, Status::Ok, long_song(&CHINESE));
+            s.cover = Some(("示範曲".into(), "Demo".into()));
+            for t in [16.0, 17.0] {
+                s.picture(&bench.painter.text, size, 1.0, false, START + t);
+            }
+            let picture = s.picture(&bench.painter.text, size, 1.0, false, START + 18.0);
+            let black = back(size, |_, _| [0; 3]);
+            let out = bench.render(&black, &picture);
+            save(&format!("full-glass-{name}-{material}"), size, &out);
+            // 還沒唱到的字裡，偏紅和偏藍各有多少
+            let tint: i64 = out.chunks_exact(4).map(|p| p[2] as i64 - p[0] as i64).sum();
+            seen.push((out, tint));
+        }
+    }
+    assert_ne!(seen[0].0, seen[1].0, "玻璃和一般要看得出不同");
+    assert!(seen[0].1 > 0 && seen[2].1 < 0, "背景換了顏色，玻璃要跟著變");
+}
+
+#[test]
+fn the_color_follows_the_cover_of_this_song_only() {
+    let bench = Bench::new();
+    let s = Settings {
+        color: "cover".into(),
+        ..settings(Layout::Classic, true)
+    };
+    let mut s = scene(s, Status::Ok, demo::lines());
+    s.accent = [0.5, 0.9, 0.7];
+    let at = |s: &mut Scene, t: f64| {
+        let p = s.picture(&bench.painter.text, (900, 300), 1.0, false, START + t);
+        p.color
+    };
+    assert_eq!(at(&mut s, 10.0), [1.0; 3], "還沒有封面");
+    s.cover = Some(("示範曲".into(), "Demo".into()));
+    at(&mut s, 10.1);
+    let half = at(&mut s, 10.2);
+    assert!(half[0] < 1.0 && half[0] > 0.5, "慢慢變過去 {half:?}");
+    assert_eq!(at(&mut s, 11.0), s.accent);
+    // 換歌後手上的還是上一首的封面，顏色先不動
+    s.cover = Some(("上一首".into(), "Demo".into()));
+    s.accent = [1.0, 0.2, 0.2];
+    at(&mut s, 11.1);
+    assert_eq!(at(&mut s, 12.0), [0.5, 0.9, 0.7]);
+}
+
+#[test]
+fn notes_give_way_when_there_is_no_room() {
+    // 視窗很矮時寧可不顯示翻譯，也不能把正在唱的那句縮小
+    let bench = Bench::new();
+    let shown = |s: Settings, size: (u32, u32)| {
+        let mut s = scene(s, Status::Ok, noted());
+        s.picture(&bench.painter.text, size, 1.0, false, START + 18.0);
+        s.picture(&bench.painter.text, size, 1.0, false, START + 19.0)
+            .texts
+    };
+    for layout in [Layout::Classic, Layout::Mincho] {
+        let tight = match layout {
+            Layout::Classic => (900, 62),
+            Layout::Mincho => (74, 600),
+        };
+        let has = |texts: &[Text], words: &str| texts.iter().any(|t| t.text.contains(words));
+        let on = settings(layout, true);
+        let texts = shown(on.clone(), (900, 600));
+        assert!(has(&texts, "窗外吹著"), "{layout:?}");
+        assert!(!has(&texts, "mado"), "讀音預設關閉");
+        let texts = shown(on.clone(), tight);
+        assert!(has(&texts, "窓の外に"));
+        assert!(!has(&texts, "窗外吹著"));
+        assert!(texts.iter().all(|t| t.paint.scale > 0.71));
+        let off = Settings {
+            translation: false,
+            roman: true,
+            ..on
+        };
+        let texts = shown(off, (900, 600));
+        assert!(!has(&texts, "窗外吹著") && has(&texts, "mado"));
+    }
+}
+
+#[test]
+fn previews_of_notes() {
+    let bench = &mut Bench::new();
+    for (name, layout, size, full) in [
+        ("classic", Layout::Classic, (900, 300), false),
+        ("mincho", Layout::Mincho, (420, 640), false),
+        ("full", Layout::Classic, (1600, 900), true),
+        ("full-mincho", Layout::Mincho, (1600, 900), true),
+    ] {
+        for material in ["plain", "glass"] {
+            let s = Settings {
+                roman: true,
+                fullscreen: full,
+                material: material.into(),
+                ..settings(layout, false)
+            };
+            let mut s = scene(s, Status::Ok, noted());
+            shot(
+                bench,
+                &mut s,
+                &format!("notes-{name}-{material}"),
+                size,
+                1.0,
+                18.6,
+            );
+        }
+    }
+}
+
+#[test]
+fn previews_of_covers() {
+    let bench = &mut Bench::new();
+    let photo = |x: f32, y: f32| [(x * 0.4) as u8, 90, (250.0 - y * 0.4) as u8];
+    save("art-plain", (600, 600), &back((600, 600), photo));
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/target/preview/art-plain.png");
+    bench.painter.set_art(&std::fs::read(folder).unwrap());
+    for (name, layout, words, size, locked) in [
+        ("classic", Layout::Classic, CHINESE, (900, 300), false),
+        ("classic-low", Layout::Classic, CHINESE, (640, 96), true),
+        ("classic-tall", Layout::Classic, CHINESE, (500, 620), false),
+        ("mincho", Layout::Mincho, JAPANESE, (340, 700), false),
+        ("mincho-wide", Layout::Mincho, JAPANESE, (700, 420), false),
+        ("chinese", Layout::Mincho, CHINESE, (340, 700), true),
+    ] {
+        let s = Settings {
+            window_cover: true,
+            font_size: if size.1 < 100 { 26 } else { 32 },
+            ..settings(layout, locked)
+        };
+        let mut s = scene(s, Status::Ok, long_song(&words));
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        shot(bench, &mut s, &format!("window-{name}"), size, 1.25, 18.5);
+    }
+    // 收到一半
+    let s = Settings {
+        fullscreen: true,
+        ..settings(Layout::Classic, true)
+    };
+    let mut s = scene(s, Status::Ok, long_song(&CHINESE));
+    s.cover = Some(("示範曲".into(), "Demo".into()));
+    let size = (1920, 1080);
+    for t in [17.0, 18.0] {
+        s.picture(&bench.painter.text, size, 1.0, false, START + t);
+    }
+    s.settings.side_cover = false;
+    s.picture(&bench.painter.text, size, 1.0, false, START + 18.1);
+    let half = s.picture(&bench.painter.text, size, 1.0, false, START + 18.16);
+    let dark = back(size, |_, _| [40, 40, 40]);
+    save("full-folding", size, &bench.render(&dark, &half));
+}
+
+#[test]
+fn hiding_for_another_program_respects_what_the_user_did() {
+    let mut o = Others::default();
+    assert_eq!(o.step(true, true, true), Step::Hide);
+    assert_eq!(o.step(true, true, false), Step::Stay);
+    assert_eq!(o.step(false, true, false), Step::Show);
+
+    // 全螢幕期間自己叫出來，就不再藏，結束時也不用動
+    assert_eq!(o.step(true, true, true), Step::Hide);
+    assert_eq!(o.step(true, true, true), Step::Stay);
+    // 之後又自己藏起來，結束時不能擅自打開
+    assert_eq!(o.step(true, true, false), Step::Stay);
+    assert_eq!(o.step(false, true, false), Step::Stay);
+
+    // 本來就藏著的不要打開；中途改成照常顯示要馬上恢復
+    assert_eq!(o.step(true, true, false), Step::Stay);
+    assert_eq!(o.step(false, true, false), Step::Stay);
+    assert_eq!(o.step(true, true, true), Step::Hide);
+    assert_eq!(o.step(true, false, false), Step::Show);
+}
+
+#[test]
+fn the_chosen_direction_wins_over_the_language() {
+    let line = |text: &str| Line {
+        text: text.into(),
+        ..Default::default()
+    };
+    let (japanese, chinese) = ([line("静かな夜だ")], [line("把句子留給明天")]);
+    let (v, h) = (Layout::Mincho, Layout::Classic);
+    for (direction, expected) in [
+        ("auto", [v, h, h]),
+        ("vertical", [v, v, v]),
+        ("horizontal", [h, h, h]),
+    ] {
+        let songs: [&[Line]; 3] = [&japanese, &chinese, &[]];
+        assert_eq!(songs.map(|s| wanted_layout(direction, s, h)), expected);
+    }
+}
+
+#[test]
+fn each_song_and_version_keeps_its_own_time() {
+    let mut leads = std::collections::HashMap::new();
+    for _ in 0..3 {
+        adjust_lead(&mut leads, "甲|1".into(), Some(0.1));
+    }
+    adjust_lead(&mut leads, "甲|2".into(), Some(-0.1));
+    assert_eq!((leads["甲|1"], leads["甲|2"]), (0.3, -0.1));
+    adjust_lead(&mut leads, "甲|1".into(), None);
+    adjust_lead(&mut leads, "甲|2".into(), Some(0.1));
+    assert!(leads.is_empty(), "回到零的不用留著");
+
+    // 所有歌的基準和這首的加在一起
+    let bench = Bench::new();
+    let mut s = scene(
+        settings(Layout::Classic, true),
+        Status::Ok,
+        long_song(&CHINESE),
+    );
+    (s.settings.lead, s.song_lead) = (1.5, 3.0);
+    s.picture(&bench.painter.text, (900, 300), 1.0, false, START + 5.0);
+    // 第二句從第 5 秒開始，第三句從第 9 秒；前面有一格間奏
+    let now = s.stage.current.unwrap();
+    assert_eq!(s.stage.rows[now].line.time, 9.0);
+}
+
+#[test]
+fn a_long_break_shows_dots() {
+    // 間奏時沒有字可唱，畫面留白會像當掉
+    let bench = Bench::new();
+    let line = |time: f64, end: f64, text: &str| Line {
+        time,
+        end: Some(end),
+        text: text.into(),
+        ..Default::default()
+    };
+    let lines = vec![line(1.0, 5.0, "前面"), line(25.0, 28.0, "後面")];
+    let mut s = scene(settings(Layout::Classic, true), Status::Ok, lines);
+    let picture = s.picture(&bench.painter.text, (900, 300), 1.0, false, START + 15.0);
+    let dots = picture.texts.iter().find(|t| t.text == "●●●").unwrap();
+    assert_eq!(dots.paint.opacity, 1.0);
+    assert!(
+        (1.0..2.0).contains(&dots.paint.progress),
+        "唱到一半時亮到第二點"
+    );
+}
+
+#[test]
+fn the_greeting_makes_way_for_the_lyrics() {
+    // 招呼沒退場的話，更新完就看不到歌詞了
+    let bench = &mut Bench::new();
+    for (layout, lines, name, size) in [
+        (Layout::Classic, demo::lines(), "greeting", (900, 300)),
+        (Layout::Mincho, japanese(), "greeting-mincho", (340, 700)),
+    ] {
+        let mut s = scene(settings(layout, true), Status::Ok, lines);
+        s.greet("已更新到 1.4.0".into(), START + 9.0);
+        shot(bench, &mut s, name, size, 1.0, 11.2);
+        let mut at = |t: f64| {
+            let p = s.picture(&bench.painter.text, size, 1.0, false, START + t);
+            let greets = p.texts.iter().any(|t| t.text.contains("已更新到"));
+            (greets, p.texts.len())
+        };
+        assert_eq!(at(11.3), (true, 1), "招呼時不能和歌詞疊在一起");
+        at(13.0);
+        let (greets, lines) = at(14.0);
+        assert!(!greets && lines > 0);
+        assert!(!s.moving(START + 40.0) || s.stage.moving(START + 40.0));
+    }
+}
+
+#[test]
+fn a_still_picture_is_not_drawn_again() {
+    // 暫停時每秒看好幾次；畫面沒變卻重畫會一直耗電
+    let bench = Bench::new();
+    let mut s = scene(settings(Layout::Classic, false), Status::Ok, demo::lines());
+    let paused = Snapshot {
+        title: "示範曲".into(),
+        artist: "Demo".into(),
+        position: 11.0,
+        duration: demo::DURATION,
+        updated_at: START * 1000.0,
+        playing: false,
+        ..Default::default()
+    };
+    s.tracker.update(Some(&paused), START * 1000.0);
+    let mut at = |t: f64| s.picture(&bench.painter.text, (900, 300), 1.0, false, START + t);
+    at(0.0);
+    at(1.0);
+    assert_eq!(at(3.0), at(4.0));
+    // 飄雪也一樣：雪花停下來，積好的雪和雪人還在
+    s.settings.snow = true;
+    let mut at = |t: f64| s.picture(&bench.painter.text, (900, 300), 1.0, false, START + t);
+    for i in 0..80 {
+        at(5.0 + i as f64 * 0.1);
+    }
+    let still = at(20.0);
+    assert_eq!(still, at(21.0));
+    assert!(!still.snow.is_empty());
+}
+
+fn island(change: impl Fn(&mut Settings)) -> Settings {
+    let mut s = Settings {
+        island: true,
+        ..settings(Layout::Classic, false)
+    };
+    change(&mut s);
+    s
+}
+
+const CANVAS: (u32, u32) = (780, 300);
+
+/// 從 from 走到 to，每 10 毫秒一張
+fn walk(
+    bench: &Bench,
+    s: &mut Scene,
+    size: (u32, u32),
+    (from, to): (f64, f64),
+    mut look: impl FnMut(&Scene, &Picture, f64),
+) {
+    for i in 0..=((to - from) * 100.0).round() as usize {
+        let t = from + i as f64 / 100.0;
+        let picture = s.picture(&bench.painter.text, size, 1.0, false, START + t);
+        look(s, &picture, t);
+    }
+}
+
+#[test]
+fn the_island_opens_under_the_mouse_and_never_jumps() {
+    let bench = Bench::new();
+    let mut s = scene(island(|_| {}), Status::Ok, noted());
+    let mut last = None;
+    let mut smooth = |s: &Scene, p: &Picture, t: f64| {
+        let r = s.island.rect;
+        assert!(
+            r.x > 0.0 && r.x + r.w < 780.0 && r.y + r.h < 300.0,
+            "{t} {r:?}"
+        );
+        assert!((r.x + r.w / 2.0 - 390.0).abs() < 0.01, "要一直在正中間");
+        assert_eq!(p.frame.unwrap().0.w, r.w);
+        if let Some((w, h)) = last.replace((r.w, r.h)) {
+            // 突然變大小就不是動畫了
+            let (dw, dh): (f32, f32) = (r.w - w, r.h - h);
+            assert!(dw.abs() < 60.0 && dh.abs() < 25.0, "{t}：{dw} {dh}");
+        }
+    };
+    walk(&bench, &mut s, CANVAS, (0.0, 6.4), &mut smooth);
+    let small = s.island.rect;
+    let words = |s: &mut Scene, t: f64| {
+        let p = s.picture(&bench.painter.text, CANVAS, 1.0, false, START + t);
+        let seen = p.texts.iter().filter(|t| t.paint.opacity > 0.3);
+        (
+            seen.map(|t| t.text.clone()).collect::<Vec<_>>(),
+            p.bar.is_some(),
+        )
+    };
+    // 平常只有目前這句，也沒有按鈕
+    assert_eq!(words(&mut s, 6.4), (vec![JAPANESE[1].to_string()], false));
+
+    // 只是經過的不展開
+    s.point(Some((390.0, small.y + 10.0)), START + 6.4);
+    walk(&bench, &mut s, CANVAS, (6.4, 6.45), &mut smooth);
+    s.point(None, START + 6.45);
+    walk(&bench, &mut s, CANVAS, (6.45, 6.7), &mut smooth);
+    assert_eq!(s.island.rect.h, small.h);
+
+    s.point(Some((390.0, small.y + 10.0)), START + 6.7);
+    walk(&bench, &mut s, CANVAS, (6.7, 7.8), &mut smooth);
+    assert!(s.island.rect.h > small.h + 60.0);
+    let (texts, bar) = words(&mut s, 7.8);
+    assert!(
+        bar && texts.len() == 3 && texts[2] == JAPANESE[2],
+        "{texts:?}"
+    );
+    // 按鈕都在島裡面，而且有回到歌詞視窗的
+    let r = s.island.rect;
+    for (tool, b, _) in &s.toolbar.buttons {
+        let inside = b.x > r.x && b.x + b.w < r.x + r.w && b.y > r.y && b.y + b.h < r.y + r.h;
+        assert!(inside, "{tool:?} {b:?} {r:?}");
+    }
+    assert!(s.toolbar.buttons.iter().any(|b| b.0 == Tool::Undock));
+
+    s.point(None, START + 7.8);
+    walk(&bench, &mut s, CANVAS, (7.8, 8.9), &mut smooth);
+    assert!((s.island.rect.h - small.h).abs() < 0.5);
+
+    // 鎖定後不會擋住滑鼠，也不展開
+    s.settings.locked = true;
+    s.point(Some((390.0, small.y + 10.0)), START + 8.9);
+    walk(&bench, &mut s, CANVAS, (8.9, 9.8), &mut smooth);
+    assert!(!s.on_island() && s.island.rect.h < small.h + 1.0);
+}
+
+#[test]
+fn the_island_hides_only_as_chosen() {
+    let bench = Bench::new();
+    // 第一句 1 秒開始，最後一句唱到 4 秒，之後都沒有歌詞
+    let lines = || {
+        vec![Line {
+            time: 1.0,
+            end: Some(4.0),
+            text: "唱完就沒有了".into(),
+            ..Default::default()
+        }]
+    };
+    for (hide, singing, after) in [
+        ("never", true, true),
+        ("idle", true, false),
+        ("always", false, false),
+    ] {
+        let s = island(|s| s.island_hide = hide.into());
+        let mut s = scene(s, Status::Ok, lines());
+        // 只看得到一條邊也算收起來
+        let out = |s: &Scene| s.island.rect.y + s.island.rect.h > 10.0;
+        walk(&bench, &mut s, CANVAS, (0.8, 3.0), |_, _, _| {});
+        assert_eq!(out(&s), singing, "{hide}");
+        walk(&bench, &mut s, CANVAS, (3.0, 12.0), |_, _, _| {});
+        assert_eq!(out(&s), after, "{hide}");
+        // 滑鼠碰到螢幕上緣就回來，離開後再收上去
+        s.point(Some((390.0, 0.0)), START + 12.0);
+        walk(&bench, &mut s, CANVAS, (12.0, 13.0), |_, _, _| {});
+        assert!(out(&s), "{hide}");
+        s.point(None, START + 13.0);
+        walk(&bench, &mut s, CANVAS, (13.0, 15.0), |_, _, _| {});
+        assert_eq!(out(&s), after, "{hide}");
+    }
+}
+
+#[test]
+fn previews_of_the_island() {
+    let bench = &mut Bench::new();
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    for (name, style, shape, hover, snow) in [
+        ("rest", "black", "pill", false, false),
+        ("open", "black", "pill", true, false),
+        ("snow", "black", "pill", true, true),
+        ("clear", "clear", "round", true, false),
+        ("cover", "cover", "notch", true, false),
+        ("notch", "black", "notch", false, false),
+        ("none", "none", "pill", false, false),
+    ] {
+        let s = island(|s| {
+            (s.island_style, s.island_shape) = (style.into(), shape.into());
+            (s.snow, s.roman) = (snow, true);
+        });
+        let mut s = scene(s, Status::Ok, noted());
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        if hover {
+            s.point(Some((390.0, 20.0)), START + 4.0);
+        }
+        for i in 0..20 {
+            let t = START + 5.0 + i as f64 * 0.1;
+            s.picture(&bench.painter.text, (975, 375), 1.25, false, t);
+        }
+        shot(bench, &mut s, &format!("island-{name}"), CANVAS, 1.25, 10.0);
+    }
+}
+
+/// 三種樣子在同一個螢幕上的位置和畫面
+fn looks(bench: &Bench, mode: &str, t: f64) -> (Picture, (i32, i32), String) {
+    let (s, size, at) = match mode {
+        "island" => (island(|_| {}), CANVAS, (570, 0)),
+        "full" => (
+            Settings {
+                fullscreen: true,
+                ..settings(Layout::Classic, true)
+            },
+            (1920, 1080),
+            (0, 0),
+        ),
+        _ => (settings(Layout::Classic, false), (900, 300), (510, 700)),
+    };
+    let mut s = scene(s, Status::Ok, long_song(&CHINESE));
+    s.cover = Some(("示範曲".into(), "Demo".into()));
+    let text = &bench.painter.text;
+    s.picture(text, size, 1.0, false, START + t - 2.0);
+    s.picture(text, size, 1.0, false, START + t - 1.0);
+    let picture = s.picture(text, size, 1.0, false, START + t);
+    (picture, at, s.line())
+}
+
+#[test]
+fn changing_modes_carries_the_line_across_without_a_jump() {
+    let bench = &mut Bench::new();
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    let screen = (1920, 1080);
+    let photo = back(screen, |_, _| [70, 80, 90]);
+    for (from, to) in [("window", "island"), ("island", "full"), ("full", "window")] {
+        let (a, a_at, line) = looks(bench, from, 18.5);
+        let (b, b_at, other) = looks(bench, to, 18.5);
+        assert_eq!(line, other);
+        let measure = |t: &Text| bench.painter.text.measure(&t.text, &t.style).unwrap();
+        let at = |k: f32| {
+            let shot = |picture, at| morph::Shot {
+                picture,
+                at,
+                line: &line,
+            };
+            morph::blend(&shot(&a, a_at), &shot(&b, b_at), screen, k, measure)
+        };
+        // 正在唱的那句在螢幕上的中心和字有多大
+        let sung = |p: &Picture, (x, y): (i32, i32)| {
+            let all = p.texts.iter().filter(|t| t.text == line);
+            let t = all
+                .max_by(|a, b| a.paint.opacity.total_cmp(&b.paint.opacity))
+                .unwrap();
+            assert!(t.paint.opacity > 0.9, "正在唱的那句不能消失");
+            let (w, h) = measure(t);
+            let k = t.paint.scale;
+            let middle = (
+                x as f32 + t.at.0 + w * k / 2.0,
+                y as f32 + t.at.1 + h * k / 2.0,
+            );
+            (middle.0, middle.1, t.style.size * k)
+        };
+        let near = |a: (f32, f32, f32), b: (f32, f32, f32), most: f32| {
+            let far = (a.0 - b.0).hypot(a.1 - b.1);
+            assert!(
+                far < most && (a.2 - b.2).abs() < 1.0f32.max(most * 0.2),
+                "{a:?} {b:?}"
+            );
+        };
+        // 頭尾和原本的畫面接得起來
+        near(sung(&at(0.0), (0, 0)), sung(&a, a_at), 1.0);
+        near(sung(&at(1.0), (0, 0)), sung(&b, b_at), 1.0);
+        let frame = |p: &Picture| p.frame.unwrap().0;
+        let own = b.frame.map_or(b.size.0 as f32, |f| f.0.w);
+        assert!((frame(&at(1.0)).w - own).abs() < 0.5);
+        for i in 0..100 {
+            let (p, q) = (at(i as f32 / 100.0), at((i + 1) as f32 / 100.0));
+            near(sung(&p, (0, 0)), sung(&q, (0, 0)), 14.0);
+        }
+        let pictures = [0.0, 0.25, 0.5, 0.75].map(at);
+        for (i, p) in pictures.iter().enumerate() {
+            let name = format!("morph-{from}-{to}-{i}");
+            save(&name, screen, &bench.render(&photo, p));
+        }
+    }
+}
+
+#[test]
+fn a_new_song_slides_in_while_the_old_one_leaves() {
+    let bench = Bench::new();
+    let mut s = scene(
+        settings(Layout::Classic, true),
+        Status::Ok,
+        long_song(&CHINESE),
+    );
+    let size = (900, 300);
+    walk(&bench, &mut s, size, (17.0, 18.5), |_, _, _| {});
+    let next = scene(
+        settings(Layout::Classic, true),
+        Status::Ok,
+        long_song(&JAPANESE),
+    );
+    s.set_lyrics(next.lyrics.clone());
+    let mut path = Vec::new();
+    walk(&bench, &mut s, size, (18.5, 20.0), |_, p, _| {
+        let find = |words: &str| {
+            let t = p.texts.iter().find(|t| t.text == words);
+            t.map(|t| (t.at.1, t.paint.opacity))
+        };
+        path.push((find(CHINESE[0]), find(JAPANESE[0])));
+    });
+    let (old, new) = path[0];
+    // 第一張還是原本的樣子，不是突然不見
+    assert!(
+        old.unwrap().1 > 0.9 && new.is_none_or(|n| n.1 < 0.1),
+        "{old:?} {new:?}"
+    );
+    let new: Vec<_> = path.iter().filter_map(|p| p.1).collect();
+    assert!(
+        new[0].0 > new.last().unwrap().0 + 10.0,
+        "要從下面進來，不是只有淡入"
+    );
+    assert!(path.last().unwrap().0.is_none() && new.last().unwrap().1 > 0.9);
+}
+
+#[test]
+fn changing_the_size_grows_from_the_old_size() {
+    let bench = Bench::new();
+    let mut s = scene(
+        settings(Layout::Classic, true),
+        Status::Ok,
+        long_song(&CHINESE),
+    );
+    let seen = |s: &mut Scene, t: f64| {
+        let p = s.picture(&bench.painter.text, (900, 400), 1.0, false, START + t);
+        let t = p.texts.iter().find(|t| t.text == CHINESE[0]).unwrap();
+        (t.style.size * t.paint.scale, t.paint.opacity)
+    };
+    seen(&mut s, 17.5);
+    let before = seen(&mut s, 18.5);
+    s.settings.font_size += 8;
+    let first = seen(&mut s, 18.5);
+    assert!((first.0 - before.0).abs() < 1.0, "{before:?} {first:?}");
+    assert!(first.1 > 0.9, "字不能先消失");
+    let middle = seen(&mut s, 18.6);
+    let after = seen(&mut s, 19.5);
+    assert!(middle.0 > first.0 && middle.0 < after.0 && after.0 > before.0 + 4.0);
+}
+
+#[test]
+fn the_snowman_follows_the_song_and_melts_for_the_next() {
+    use super::snow::{Ground, Snow};
+    use crate::render::painter::Rect;
+    let ground = Ground {
+        area: Rect::new(0.0, 0.0, 1920.0, 1080.0),
+        grow: 1.6,
+        taper: false,
+        art: None,
+        man: Some((1700.0, 230.0)),
+    };
+    let mut snow = Snow::default();
+    // 沒有雪花的時候，剩下的就是地上的雪和雪人
+    let mut parts = |song: &str, done: f32, from: f64| {
+        for i in 0..400 {
+            snow.step(true, false, song, done, from + i as f64 * 0.01);
+        }
+        let now = from + 4.0;
+        let marks = snow.sheet(&ground, 1.0, now).map_or(0, |s| s.marks.len());
+        (marks, snow.level(now))
+    };
+    let mut last = (0, 0.0);
+    for (i, done) in [0.0, 0.2, 0.5, 0.7, 0.8, 0.87, 0.97]
+        .into_iter()
+        .enumerate()
+    {
+        let now = parts("第一首", done, i as f64 * 10.0);
+        assert!(
+            now.0 >= last.0 && now.1 >= last.1,
+            "{done}：{last:?} {now:?}"
+        );
+        assert!(done == 0.0 || now != last, "{done} 沒有進展");
+        last = now;
+    }
+    // 結束前就要堆好
+    assert_eq!(parts("第一首", 1.0, 80.0), last);
+    let fresh = parts("第二首", 0.0, 100.0);
+    assert!(fresh.0 < last.0 && fresh.1 < 0.05, "{fresh:?}");
+}
+
+#[test]
+fn previews_of_snow() {
+    let bench = &mut Bench::new();
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    for (name, layout, full, side, css, t) in [
+        ("full-start", Layout::Classic, true, true, (1920, 1080), 9.0),
+        (
+            "full-middle",
+            Layout::Classic,
+            true,
+            true,
+            (1920, 1080),
+            25.0,
+        ),
+        ("full-end", Layout::Classic, true, true, (1920, 1080), 47.0),
+        (
+            "full-mincho",
+            Layout::Mincho,
+            true,
+            true,
+            (1920, 1080),
+            47.0,
+        ),
+        ("window", Layout::Classic, false, false, (900, 300), 46.0),
+        (
+            "window-mincho",
+            Layout::Mincho,
+            false,
+            false,
+            (340, 700),
+            46.0,
+        ),
+        (
+            "window-tiny",
+            Layout::Classic,
+            false,
+            false,
+            (420, 140),
+            46.0,
+        ),
+    ] {
+        let s = Settings {
+            snow: true,
+            fullscreen: full,
+            side_cover: side,
+            ..settings(layout, css.0 == 340)
+        };
+        let words = if layout == Layout::Mincho {
+            JAPANESE
+        } else {
+            CHINESE
+        };
+        let mut s = scene(s, Status::Ok, long_song(&words));
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        // 示範曲太長，把時間縮短成這首歌的長度
+        let snapshot = Snapshot {
+            title: "示範曲".into(),
+            artist: "Demo".into(),
+            duration: 50.0,
+            updated_at: START * 1000.0,
+            playing: true,
+            ..Default::default()
+        };
+        s.tracker.update(Some(&snapshot), START * 1000.0);
+        for i in 0..60 {
+            let now = START + t - 8.0 + i as f64 * 0.1;
+            s.picture(&bench.painter.text, css, 1.0, false, now);
+        }
+        shot(bench, &mut s, &format!("snow-{name}"), css, 1.0, t);
+    }
+}
+
+/// 夜晚的背景：深藍灰到靛藍的漸層，加上幾盞模糊的燈。lights 是 [橫, 直, 半徑, 亮度]，都以高度為 1。
+/// 解鎖時歌詞後面有深色的底，背景要亮一點（lift）才透得出來
+fn night(size: (u32, u32), lift: f32, lights: &[[f32; 4]]) -> Vec<u8> {
+    let height = size.1 as f32;
+    back(size, |x, y| {
+        let (x, y) = (x / height, y / height);
+        // 斜斜的幾道明暗，玻璃才折射得出東西
+        let haze = (x * 2.3 + y * 1.7).sin() * 0.5 + 0.5;
+        let mut color = [22.0 + 16.0 * y, 29.0 + 17.0 * y, 48.0 + 30.0 * y];
+        for (c, add) in color.iter_mut().zip([22.0, 25.0, 36.0]) {
+            *c = (*c + haze * add) * lift;
+        }
+        for [cx, cy, radius, strength] in lights {
+            let far = (x - cx).hypot(y - cy) / radius;
+            let disc = 1.0 - ((far - 0.45) / 0.75).clamp(0.0, 1.0);
+            let glow = (-far * far * 0.4).exp() * 0.4;
+            let light = (disc * disc * (3.0 - 2.0 * disc) * 0.5 + glow) * strength;
+            for (c, warm) in color.iter_mut().zip([255.0, 190.0, 104.0]) {
+                *c += (warm - *c) * light;
+            }
+        }
+        // 一點雜訊，漸層才不會有一圈一圈的色階
+        let noise = ((x * 9127.1 + y * 3571.7).sin() * 43758.547).fract().abs() - 0.5;
+        color.map(|c| (c + noise + 0.5) as u8)
+    })
+}
+
+/// 封面：夜裡的山坡和一盞燈
+fn night_cover(x: f32, y: f32) -> [u8; 3] {
+    let far = (x - 400.0).hypot(y - 215.0);
+    let lamp = (62.0 - far).clamp(0.0, 1.0);
+    let glow = (-(far / 130.0).powi(2)).exp() * 0.4;
+    let mut color = [30.0 + y * 0.05, 40.0 + y * 0.07, 84.0 + y * 0.14];
+    for (c, warm) in color.iter_mut().zip([240.0, 194.0, 126.0]) {
+        *c += (warm - *c) * lamp.max(glow);
+    }
+    for (base, tall, wide, phase, hill) in [
+        (390.0, 38.0, 95.0, 0.4, [50.0, 61.0, 118.0]),
+        (460.0, 30.0, 130.0, 2.6, [36.0, 45.0, 92.0]),
+        (530.0, 22.0, 80.0, 4.4, [23.0, 30.0, 64.0]),
+    ] {
+        let inside = (y - base - (x / wide + phase).sin() * tall).clamp(0.0, 1.0);
+        for (c, h) in color.iter_mut().zip(hill) {
+            *c += (h - *c) * inside;
+        }
+    }
+    color.map(|c| c as u8)
+}
+
+/// 說明頁（images）用的圖，存在 target/showcase
+#[test]
+fn showcase() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/target/showcase");
+    std::fs::create_dir_all(folder).unwrap();
+    let bench = &mut Bench::new();
+    save(
+        "../showcase/art",
+        (600, 600),
+        &back((600, 600), night_cover),
+    );
+    let art = std::fs::read(format!("{folder}/art.png")).unwrap();
+    bench.painter.set_art(&art);
+
+    let glass = |layout, locked, size| Settings {
+        material: "glass".into(),
+        font_size: size,
+        ..settings(layout, locked)
+    };
+    let kai = Settings {
+        font: "kai".into(),
+        ..glass(Layout::Classic, false, 40)
+    };
+    let tate = glass(Layout::Mincho, true, 44);
+    let full = Settings {
+        fullscreen: true,
+        side_cover: true,
+        ..settings(Layout::Classic, true)
+    };
+    let island = island(|s| s.roman = true);
+    let wide: &[[f32; 4]] = &[
+        [0.35, 0.3, 0.2, 0.95],
+        [0.75, 0.75, 0.13, 0.75],
+        [2.25, 0.2, 0.14, 0.8],
+        [2.65, 0.6, 0.24, 1.0],
+    ];
+    let tall: &[[f32; 4]] = &[
+        [0.12, 0.2, 0.09, 0.5],
+        [0.44, 0.5, 0.12, 0.6],
+        [0.2, 0.74, 0.14, 0.55],
+        [0.6, 0.9, 0.07, 0.4],
+    ];
+    let desk: &[[f32; 4]] = &[
+        [0.3, 0.32, 0.12, 0.55],
+        [0.52, 0.5, 0.07, 0.4],
+        [2.05, 0.18, 0.08, 0.4],
+        [2.3, 0.42, 0.14, 0.6],
+    ];
+    // [名稱, 設定, 歌詞, 大小, 縮放, 秒, 滑鼠, 燈, 只留上面幾列]
+    for (name, s, lines, css, scale, t, mouse, lights, rows) in [
+        (
+            "horizontal",
+            kai,
+            demo::lines(),
+            (900, 300),
+            1.25,
+            4.2,
+            None,
+            wide,
+            375,
+        ),
+        (
+            "vertical",
+            tate,
+            japanese(),
+            (340, 500),
+            1.25,
+            10.5,
+            None,
+            tall,
+            625,
+        ),
+        (
+            "island-rest",
+            island.clone(),
+            noted(),
+            CANVAS,
+            1.25,
+            7.5,
+            None,
+            desk,
+            230,
+        ),
+        (
+            "island-open",
+            island,
+            noted(),
+            CANVAS,
+            1.25,
+            7.5,
+            Some((390.0, 20.0)),
+            desk,
+            230,
+        ),
+        (
+            "fullscreen",
+            full,
+            long_song(&CHINESE),
+            (1920, 1080),
+            1.0 / 1.2,
+            18.5,
+            Some((900.0, 500.0)),
+            desk,
+            900,
+        ),
+    ] {
+        let size = [css.0, css.1]
+            .map(|v| (v as f32 * scale).round() as u32)
+            .into();
+        let photo = night(size, if s.locked || s.island { 1.0 } else { 1.9 }, lights);
+        let glass = s.material == "glass";
+        if glass {
+            bench.look(&photo, size);
+        }
+        let mut s = scene(s, Status::Ok, lines);
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        // 一步一步走到 t 秒，換句的動畫才會到位
+        let mut picture = Picture::default();
+        for i in (0..=150).rev() {
+            let now = START + t - i as f64 * 0.02;
+            if mouse.is_some() {
+                s.point(mouse, now);
+            }
+            picture = s.picture(&bench.painter.text, size, scale, glass, now);
+        }
+        let out = bench.render(&photo, &picture);
+        let shown = (size.0, rows);
+        save(
+            &format!("../showcase/{name}"),
+            shown,
+            &out[..(shown.0 * rows * 4) as usize],
+        );
+    }
+}
+
+#[test]
+fn buttons_act_only_when_released_on_the_same_button() {
+    let bench = Bench::new();
+    let mut s = scene(settings(Layout::Classic, false), Status::Ok, demo::lines());
+    s.picture(&bench.painter.text, (900, 300), 1.0, false, START);
+    let middle = |tool: Tool| {
+        let r = s.toolbar.buttons.iter().find(|b| b.0 == tool).unwrap().1;
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    };
+    let (lock, next, bigger) = (middle(Tool::Lock), middle(Tool::Next), middle(Tool::Bigger));
+    assert_eq!(s.press(lock, 0.0), None);
+    assert_eq!(s.release(Some(next)), None); // 滑開就是反悔
+    s.press(lock, 0.0);
+    assert_eq!(s.release(Some(lock)), Some("lock"));
+    // 大小按下就生效，按住會連續調整，放開就停
+    assert_eq!(s.press(bigger, 0.0), Some("bigger"));
+    assert_eq!(s.repeat(0.3), None);
+    assert_eq!(s.repeat(0.43), Some("bigger"));
+    assert_eq!(s.release(Some(bigger)), None);
+    assert_eq!(s.repeat(9.0), None);
+}
+
+/// 會真的在螢幕左上角開一個小視窗幾秒鐘，所以平常不跑：
+/// cargo test --lib real_window -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_window() {
+    use super::{Event, Screen};
+    use crate::{
+        settings::Bounds,
+        window::{Handlers, Hits, Window},
+    };
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    use windows::Win32::{
+        Foundation::{FILETIME, POINT},
+        System::{
+            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+            Threading::{GetCurrentProcess, GetProcessTimes},
+        },
+        UI::{
+            HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
+            WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, SetWindowPos, WindowFromPoint, HWND_TOP,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WINDOW_EX_STYLE, WS_POPUP, WS_VISIBLE,
+            },
+        },
+    };
+
+    let _bench = Bench::new(); // 初始化 COM
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let (moves, moved) = mpsc::channel();
+    let window = Window::create(move || Handlers {
+        mouse: Box::new(|_| {}),
+        command: Box::new(|_| {}),
+        moved: Box::new(move |b| {
+            let _ = moves.send(b);
+        }),
+        hidden: Box::new(|| {}),
+    })
+    .unwrap();
+    let place = Bounds {
+        x: 60,
+        y: 60,
+        width: 700,
+        height: 240,
+    };
+    window.place(Layout::Classic, Some(place)).unwrap();
+    assert!(moved.try_recv().is_err(), "還沒顯示時的定位不該被記下來");
+
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+    let (sender, events) = mpsc::channel();
+    let mut screen = Screen::new(window.clone(), fonts, sender);
+    let cpu = || {
+        let mut t = [FILETIME::default(); 4];
+        let [a, b, c, d] = &mut t;
+        unsafe { GetProcessTimes(GetCurrentProcess(), a, b, c, d).unwrap() };
+        (t[2].dwLowDateTime as f64 + t[3].dwLowDateTime as f64) / 1e7
+    };
+    let mut start = START;
+    for (material, snow) in [("plain", false), ("plain", true), ("glass", false)] {
+        let s = Settings {
+            material: material.into(),
+            snow,
+            ..settings(Layout::Classic, true)
+        };
+        let mut scene = scene(s, Status::Ok, demo::lines());
+        let mut run = |screen: &mut Screen, seconds: f64| {
+            let (clock, from) = (Instant::now(), start);
+            while clock.elapsed().as_secs_f64() < seconds {
+                let now = from + clock.elapsed().as_secs_f64();
+                screen.draw(&mut scene, window.scale(), now);
+                assert!(screen.last.is_some(), "沒有畫出來");
+                let wait = Duration::from_secs_f64(scene.next_step(now));
+                while let Ok(Event::Look) = events.recv_timeout(wait) {
+                    if events.try_recv().is_err() {
+                        break;
+                    }
+                }
+            }
+            start = from + seconds;
+        };
+        run(&mut screen, 0.5);
+        window.show();
+        let (before, clock) = (cpu(), Instant::now());
+        run(&mut screen, 4.0);
+        let cores = std::thread::available_parallelism().unwrap().get() as f64;
+        let share = (cpu() - before) / clock.elapsed().as_secs_f64() / cores * 100.0;
+        let mut memory = PROCESS_MEMORY_COUNTERS::default();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut memory, size).unwrap() };
+        let megabytes = memory.WorkingSetSize as f64 / 1e6;
+        println!("{material}，飄雪 {snow}: CPU {share:.2}%，記憶體 {megabytes:.0} MB");
+        assert_eq!(screen.hidden, material == "glass");
+        assert_eq!(screen.capture.is_some(), material == "glass");
+        assert_eq!(window.set_hidden_from_capture(material == "glass"), true);
+        start = START;
+    }
+
+    let front = || unsafe { WindowFromPoint(POINT { x: 200, y: 200 }) };
+    assert_eq!(front(), window.hwnd());
+    window.set_click_through(true);
+    assert_ne!(front(), window.hwnd(), "鎖定時滑鼠要穿透");
+    window.set_click_through(false);
+    assert_eq!(front(), window.hwnd());
+
+    // 沒有置頂時會被一般的視窗蓋住，叫出來後回到最前面，但仍然不置頂
+    assert!(window.is_front());
+    window.set_topmost(false);
+    let other = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            windows_core::w!("STATIC"),
+            windows_core::w!("測試用的視窗"),
+            WS_POPUP | WS_VISIBLE,
+            100,
+            100,
+            400,
+            150,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    unsafe { SetWindowPos(other, Some(HWND_TOP), 0, 0, 0, 0, flags).unwrap() };
+    assert!(!window.is_front(), "被蓋住了");
+    window.raise();
+    assert!(window.is_front() && !crate::window::topmost(window.hwnd()));
+    unsafe { DestroyWindow(other).unwrap() };
+    window.set_topmost(true);
+
+    // 縮放後要用新的大小重畫
+    window.set_hits(Hits::default());
+    let next = Bounds {
+        width: 500,
+        height: 200,
+        ..place
+    };
+    window.place(Layout::Classic, Some(next)).unwrap();
+    assert_eq!(moved.try_iter().last(), Some(next));
+    let mut scene = scene(settings(Layout::Classic, true), Status::Ok, demo::lines());
+    screen.draw(&mut scene, window.scale(), START + 3.0);
+    assert_eq!(screen.last.as_ref().unwrap().size, (500, 200));
+
+    // 變成別的樣子：途中畫在另一個視窗上，自己藏在後面但仍然算顯示中
+    let to = Bounds {
+        x: 300,
+        y: 60,
+        width: 760,
+        height: 300,
+    };
+    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::IsWindowVisible};
+    let veil = || unsafe { IsWindowVisible(HWND(window.veil as _)) }.as_bool();
+    assert!(!veil());
+    assert!(screen.leave(scene.line(), to, START + 3.0));
+    scene.leaping = true;
+    scene.leap();
+    window.put(to).unwrap();
+    assert!(veil() && window.visible() && window.bounds() == Some(to));
+    let (clock, mut frames) = (Instant::now(), 0);
+    while scene.leaping {
+        let now = START + 3.0 + clock.elapsed().as_secs_f64();
+        screen.draw(&mut scene, window.scale(), now);
+        frames += 1;
+        assert!(now < START + 5.0, "動畫沒有結束");
+        std::thread::sleep(Duration::from_millis(4));
+        // 途中滑鼠不能被蓋著的動畫擋住
+        assert_ne!(front(), HWND(window.veil as _));
+    }
+    let slow = clock.elapsed().as_secs_f64() / frames as f64;
+    println!("換樣子的動畫：每張 {:.1} ms", slow * 1000.0);
+    assert!(frames > 15, "只畫了 {frames} 張");
+    assert!(!veil() && screen.leap.is_none());
+    assert_eq!(screen.last.as_ref().unwrap().size, (760, 300));
+
+    window.hide();
+    screen.draw(&mut scene, window.scale(), START + 9.0);
+    assert!(screen.capture.is_none(), "隱藏時不能繼續擷取");
+    window.close();
+}

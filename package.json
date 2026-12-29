@@ -1,0 +1,22 @@
+{
+  "name": "lyrisle",
+  "version": "2.0.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "description": "桌面懸浮的 Spotify 同步歌詞",
+  "scripts": {
+    "dev": "tauri dev",
+    "demo": "tauri dev -- -- --demo",
+    "build": "node scripts/build.js",
+    "release": "node scripts/release.js",
+    "test": "node --test",
+    "tauri": "tauri"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

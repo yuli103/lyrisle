@@ -1,0 +1,81 @@
+[package]
+name = "lyrisle"
+version = "2.0.0"
+description = "桌面懸浮的 Spotify 同步歌詞"
+edition = "2021"
+license = "GPL-3.0-only"
+rust-version = "1.92"
+
+[workspace]
+members = ["crates/lyrics", "crates/render", "crates/setup"]
+
+[lib]
+name = "teleprompter"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
+lyrics = { path = "crates/lyrics" }
+render = { path = "crates/render" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "gzip", "system-proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.61"
+windows-numerics = "0.2"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.61"
+features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Graphics_Capture",
+    "Graphics_DirectX_Direct3D11",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+render = { path = "crates/render", features = ["testing"] }
+
+[target.'cfg(windows)'.dev-dependencies.windows]
+version = "0.61"
+features = ["Win32_System_ProcessStatus", "Win32_System_Threading"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+strip = true

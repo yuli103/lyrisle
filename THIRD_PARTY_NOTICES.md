@@ -246,4 +246,4 @@ The dictionaries in `src-tauri/crates/lyrics/dict/` come from [opencc-data](http
 
 ## Rust and npm packages
 
-Other dependencies are downloaded at build time and are not included in this repository. Their versions are listed in `src-tauri/Cargo.lock` and `package-lock.json`, and each package carries its own license.
+Other dependencies are downloaded at build time and are not included in this repository. Their versions are listed in `src-tauri/Cargo.lock` and `package-lock.json`, and each package carries its own license. The installer includes the full license texts of the Rust packages built into the app, in `licenses/RUST-PACKAGES.txt` in the install folder. `scripts/licenses.js` collects them.

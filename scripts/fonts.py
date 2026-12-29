@@ -40,6 +40,37 @@ FONTS = [
 ]
 
 
+def borrow(parts, temp):
+    """Noto Sans TC 的切片沒有全形標點，從日文的拿；逗號移到格子中間，才是繁體中文的寫法"""
+    have = set().union(*(TTFont(p).getBestCmap() for p in parts))
+    for file in glob.glob(f"{SOURCE}/noto-sans-jp/files/*-600-normal.woff2"):
+        font = TTFont(file)
+        cmap = font.getBestCmap()
+        if 0xFF0C not in cmap:
+            continue
+        cutter = subset.Subsetter(subset.Options(layout_features=[], hinting=False))
+        cutter.populate(unicodes=[c for c in cmap if 0xFF01 <= c <= 0xFF5E and c not in have])
+        cutter.subset(font)
+        for table in ("GSUB", "GPOS", "GDEF", "STAT", "gasp"):
+            if table in font:
+                del font[table]
+        comma = font.getBestCmap()[0xFF0C]
+        glyph = font["glyf"][comma]
+        x, y = 500 - (glyph.xMin + glyph.xMax) // 2, 370 - (glyph.yMin + glyph.yMax) // 2
+        glyph.coordinates.translate((x, y))
+        glyph.recalcBounds(font["glyf"])
+        wide, left = font["hmtx"][comma]
+        font["hmtx"][comma] = (wide, left + x)
+        if "vmtx" in font:
+            high, top = font["vmtx"][comma]
+            font["vmtx"][comma] = (high, top - y)
+        font.flavor = None
+        out = os.path.join(temp, "borrowed.ttf")
+        font.save(out)
+        return out
+    raise SystemExit("noto-sans-jp 裡找不到全形逗號")
+
+
 def build(job):
     package, weight, name = job
     files = glob.glob(f"{SOURCE}/{package}/files/*-{weight}-normal.woff2")
@@ -57,6 +88,8 @@ def build(job):
             font.flavor = None
             parts.append(os.path.join(temp, f"{i}.ttf"))
             font.save(parts[-1])
+        if package == "noto-sans-tc":
+            parts.append(borrow(parts, temp))
         font = merge.Merger().merge(parts)
     font["name"].names = []
     for key, text in {0: "見同資料夾的 LICENSE", 1: name, 2: "Regular", 3: name, 4: name, 6: name.replace(" ", "")}.items():

@@ -993,7 +993,7 @@ impl Desk {
             true => 1.0,
             false => self.change.get(now),
         };
-        let spot = (left, self.high - 118.0);
+        let spot = (left, self.high - 134.0);
         let number = format!("{at:02}");
         marks.push(tactical::word(number, 92.0, spot, WHITE, 0.09 * k));
         marks

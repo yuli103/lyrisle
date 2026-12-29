@@ -1,30 +1,66 @@
 **繁體中文** | [English](README.en.md) | [日本語](README.ja.md)
 
+<div align="center">
+
+<img src="images/icon.png" alt="Lyrisle" width="96">
+
 # 詞島 Lyrisle
 
-懸浮在桌面上的 Spotify 同步歌詞，適用於 Windows。這裡提供安裝檔和自動更新，不含原始碼。
+**讓歌詞浮在桌面上，唱到哪裡，亮到哪裡。**
 
-1.7.0 以前叫「歌詞提詞器 Lyrics Teleprompter」。已經安裝的會自動更新成新名字，設定都會保留。
+為 Windows 上的 Spotify 打造的同步歌詞。打開就能用，不必登入，也不收集使用資料。
 
-- 逐字提示，跟著唱到的地方亮起
-- 日文歌自動用直書，其他語言用橫書，也可以自己選
-- 靈動島：固定在螢幕正上方，只顯示目前這句，滑鼠移上去才展開
-- 全螢幕歌詞，旁邊可以放封面
-- 部分歌曲有中文翻譯和羅馬拼音
-- 鎖定後滑鼠會穿透，不影響後面的視窗
-- 可以調整字體、字級、顏色、折射玻璃質感和歌詞時間
-- 聖誕飄雪：雪會積起來，雪人跟著歌曲慢慢堆好
-- 介面有繁體中文、English 和日本語
+[**下載 Windows 版**](https://github.com/yuli103/lyrisle/releases/latest)
 
-## 安裝
+免費・Windows 10 1809 以上・需要 Spotify 桌面版
 
-到 [Releases](https://github.com/yuli103/lyrisle/releases/latest) 下載 `lyrisle_版本_x64-setup.exe` 並執行，選好語言後按「安裝」。
+</div>
+
+<img src="images/fullscreen.png" alt="全螢幕歌詞，左邊是封面，右邊是逐字亮起的歌詞" width="100%">
+
+## 逐字亮起，直書橫書都好讀
+
+歌詞跟著歌聲一個字一個字亮起。日文歌自動用直書，其他語言用橫書，也可以自己選。換上折射玻璃質感，字會像玻璃一樣透出後面的桌面。
+
+| 橫書 | 直書 |
+|:---:|:---:|
+| <img src="images/horizontal.png" alt="橫書" width="560"> | <img src="images/vertical.png" alt="直書" width="210"> |
+
+## 靈動島，只留下這一句
+
+按 `Ctrl+Alt+I`，歌詞就收到螢幕正上方，只顯示目前這句。滑鼠移上去才展開翻譯、下一句和按鈕。
+
+| 平常 | 滑鼠移上去 |
+|:---:|:---:|
+| <img src="images/island-rest.png" alt="平常" width="400"> | <img src="images/island-open.png" alt="滑鼠移上去" width="400"> |
+
+## 做別的事，也不會擋到你
+
+鎖定後滑鼠會直接穿透歌詞，後面的視窗照常操作。想專心聽歌時，按 `Ctrl+Alt+F` 切換成全螢幕，旁邊還能放封面。
+
+## 調成你喜歡的樣子
+
+字體、字級、顏色、質感和歌詞時間都能調整，改了馬上套用。部分歌曲有中文翻譯和羅馬拼音。介面有繁體中文、English 和日本語。
+
+<img src="images/settings-zh.png" alt="設定視窗的外觀頁" width="440">
+
+## 聖誕飄雪
+
+雪會積在畫面底部、封面和字上，雪人跟著歌曲慢慢堆好。在設定的「外觀」打開。
+
+<img src="images/snow.png" alt="聖誕飄雪和堆好的雪人" width="100%">
+
+<sub>畫面由程式直接繪製，使用的是示範歌曲、歌詞和背景。</sub>
+
+## 開始使用
+
+1. 到 [Releases](https://github.com/yuli103/lyrisle/releases/latest) 下載 `lyrisle_版本_x64-setup.exe`。
+2. 執行安裝檔，選好語言後按「安裝」，裝好會自動開啟。
+3. 用 Spotify 桌面版播歌，歌詞就會出現。
 
 安裝檔沒有購買程式碼簽章憑證，Windows 可能會警告，按「其他資訊」→「仍要執行」。之後有新版本時，程式會詢問要不要更新。
 
-需要 Windows 10 1809 以上和 Spotify 桌面版。
-
-## 操作
+## 快捷鍵與操作
 
 | 動作 | 方式 |
 |---|---|
@@ -36,11 +72,28 @@
 | 顯示／隱藏 | `Ctrl+Alt+H` |
 | 字放大／縮小 | `Ctrl+Alt+=`／`Ctrl+Alt+-` |
 | 歌詞提前／延後 0.1 秒 | `Ctrl+Alt+.`／`Ctrl+Alt+,` |
-| 歌詞不對 | 按「換歌詞」換下一份 |
 | 更改語言 | 「設定」→「視窗」→「語言」 |
 | 其他設定 | 系統匣圖示按右鍵 →「設定」 |
 
-## 連線與隱私
+## 常見問題
+
+**歌詞不對，或找不到歌詞？**
+
+按「換歌詞」換下一份，程式會記住每首歌的選擇。歌詞來自公開的歌詞庫，有些歌沒有收錄。
+
+**玩遊戲時看不到歌詞？**
+
+獨占式全螢幕的遊戲會蓋住歌詞，請在遊戲裡改成「無邊框視窗」。
+
+**截圖拍不到歌詞？**
+
+小視窗使用折射玻璃質感時，截圖、錄影和分享畫面都拍不到歌詞。改用一般質感或全螢幕就可以。
+
+**以前裝的是「歌詞提詞器 Lyrics Teleprompter」？**
+
+那是 Lyrisle 1.7.0 以前的名字。1.2.3 以後的版本會收到更新，更新後設定都會保留；更早的版本請重新下載安裝一次。
+
+## 隱私
 
 不需要登入，也不收集使用資料。程式只會連到：
 
@@ -50,7 +103,13 @@
 
 設定存在 `%APPDATA%\dev.yl.lyrics-teleprompter`。
 
-## 使用的素材
+## 版本
+
+[最新版本](https://github.com/yuli103/lyrisle/releases/latest)的說明列出了這一版的更新內容。1.8.0 以前的版本已封存，不再維護，安裝檔仍留在 [Releases](https://github.com/yuli103/lyrisle/releases)。
+
+## 授權與聲明
+
+這裡提供安裝檔和自動更新，不含原始碼。
 
 - 歌詞來自 LRCLIB 和 AMLL TTML DB，著作權屬於原作者。
 - 圖示來自 [Lucide](https://lucide.dev)（ISC 授權）。

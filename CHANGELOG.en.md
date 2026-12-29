@@ -2,7 +2,7 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
-## Unreleased
+## 2.0.2
 
 - New tactical look: frames, numbers, hazard stripes and a timeline mark the song and the current line, and Settings, the tray menu, update cards and the installer share the same style. It is on by default. In Settings under Appearance, you can switch the lyrics back to a plain look and the windows back to liquid glass, separately.
 - New Tactical font: angular letters and numbers with chamfered corners, paired with a crisp bold sans for Chinese and Japanese. It is the default with the tactical look, and windows, menus and labels use it too. A lyrics font you chose yourself stays as it is.

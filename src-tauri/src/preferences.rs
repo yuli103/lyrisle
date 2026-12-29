@@ -40,6 +40,14 @@ const MATERIALS: [(Words, &str); 2] = [
     (["一般", "Plain", "標準"], "plain"),
     (["折射玻璃", "Refractive glass", "屈折ガラス"], "glass"),
 ];
+const STYLES: [(Words, &str); 2] = [
+    (["戰術介面", "Tactical", "タクティカル"], "true"),
+    (["簡潔", "Plain", "シンプル"], "false"),
+];
+const PANELS: [(Words, &str); 2] = [
+    (["戰術介面", "Tactical", "タクティカル"], "tactical"),
+    (["液態玻璃", "Liquid glass", "リキッドガラス"], "glass"),
+];
 const LINES: [(Words, &str); 6] = [
     (["1 句", "1", "1 行"], "1"),
     (["2 句", "2", "2 行"], "2"),
@@ -195,6 +203,8 @@ pub fn choose(s: &mut Settings, hsl: &mut [f64; 3], key: &str, value: &str) -> b
         "lockedBackdrop" => s.locked_backdrop = number,
         "karaoke" => s.karaoke = value.into(),
         "material" => s.material = value.into(),
+        "tactical" => s.tactical = value == "true",
+        "panels" => s.panels = value.into(),
         "maxLines" => s.max_lines = number as usize,
         "motion" => s.motion = value.into(),
         "otherFullscreen" => s.other_fullscreen = value.into(),
@@ -317,6 +327,16 @@ fn view(
     });
     let mut looks = vec![
         item(
+            tr(["歌詞畫面", "Lyrics style", "歌詞の見た目"]),
+            tr(["戰術介面用角框、編號和時間軸標出歌曲與正在唱的那句。", "Tactical marks the song and the current line with frames, numbers and a timeline.", "タクティカルは、枠、番号、タイムラインで曲と今の一行を示します。"]),
+            options("tactical", &STYLES, &s.tactical.to_string()),
+        ),
+        item(
+            tr(["視窗和選單", "Window style", "画面とメニュー"]),
+            tr(["設定、選單、找歌詞、更新和安裝的畫面。用液態玻璃時，截圖拍不到它們。", "Settings, menus, the lyrics finder, updates and the installer. With liquid glass, they do not appear in screenshots.", "設定、メニュー、歌詞検索、更新とインストールの画面です。リキッドガラスにすると、スクリーンショットに写りません。"]),
+            options("panels", &PANELS, &s.panels),
+        ),
+        item(
             tr(["字體", "Font", "フォント"]),
             tr([
                 "預設是日文歌用明朝，其他用黑體。",
@@ -398,12 +418,6 @@ fn view(
         tr(["鎖定時的背景", "Locked backdrop", "ロック中の背景"]),
         "",
         options("lockedBackdrop", &BACKDROPS, &s.locked_backdrop.to_string()),
-    ));
-
-    looks.push(item(
-        tr(["戰術介面", "Tactical look", "タクティカル表示"]),
-        tr(["用角框、編號和時間軸標出歌曲與正在唱的那句。關掉就是簡潔的樣子。", "Frames, numbers and a timeline mark the song and the current line. Turn it off for a plain look.", "枠、番号、タイムラインで曲と今の一行を示します。オフにするとシンプルな表示になります。"]),
-        switch("tactical", s.tactical),
     ));
 
     let island = vec![
@@ -705,7 +719,6 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "tactical",
                 "translation",
                 "roman",
                 "findLyrics",
@@ -776,6 +789,7 @@ mod tests {
     fn previews_of_the_panel() {
         use crate::render::{
             panel::sample_picture,
+            tactical,
             testing::{back, save, Bench},
         };
         let bench = &mut Bench::new();
@@ -791,6 +805,15 @@ mod tests {
                 let name = format!("settings-{tab}-{scale}");
                 save(&name, picture.size, &bench.render(&photo, &picture));
             }
+        }
+        tactical::set("glass");
+        s.panels = "glass".into();
+        for tab in 0..5 {
+            let picture = sample_picture(&bench.painter.text, sample(&s), tab, 1.0);
+            let photo = back(picture.size, desktop);
+            bench.look(&photo, picture.size);
+            let name = format!("settings-glass-{tab}");
+            save(&name, picture.size, &bench.render(&photo, &picture));
         }
         s.color = "cover".into();
         let picture = sample_picture(&bench.painter.text, sample(&s), 0, 1.0);

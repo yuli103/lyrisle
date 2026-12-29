@@ -7,6 +7,7 @@ use crate::{
     painter::{Mark, Painter, Picture, Rect, Sheet, GROUND, WHITE},
     panel::{fill, plain},
     surface::Surface,
+    tactical::{self, block, stripes, SIGNAL},
     text::{Rasterizer, Style},
     tween::Tween,
     Gpu,
@@ -166,20 +167,35 @@ fn compose(
     card: f32,
     now: f64,
 ) -> Picture {
+    let sharp = tactical::on();
     let mut marks = Vec::new();
+    if sharp {
+        let (w, h) = page.size;
+        marks = tactical::plate(w, h);
+        // 標題左邊的色塊、下面的線和斜紋
+        marks.push(block(0.0, 14.0, 4.0, HEAD - PAD - 12.0, SIGNAL, 1.0));
+        marks.push(block(PAD, HEAD - 3.0, w - PAD * 2.0, 1.0, WHITE, 0.22));
+        let band = Rect::new(w - PAD - 34.0, HEAD - 5.0, 34.0, 5.0);
+        stripes(&mut marks, band, WHITE, 0.55);
+    }
     if let Some(row) = page.rows.first() {
-        let rect = Rect::new(row.x, light.y.get(now), row.w, row.h);
-        marks.push(fill(rect, 9.0, WHITE, light.alpha.get(now)));
+        let (y, alpha) = (light.y.get(now), light.alpha.get(now));
+        let rect = Rect::new(row.x, y, row.w, row.h);
+        marks.push(fill(rect, if sharp { 0.0 } else { 9.0 }, WHITE, alpha));
+        if sharp {
+            marks.push(block(row.x, y, 3.0, row.h, SIGNAL, (alpha * 6.0).min(1.0)));
+        }
     }
     marks.extend(page.marks.iter().cloned());
     Picture {
         size,
         scale,
         color: WHITE,
-        ground: GROUND,
+        ground: if sharp { tactical::GROUND } else { GROUND },
         panel: 0.97,
-        slab: true,
-        radius: 14.0,
+        slab: !sharp,
+        sharp,
+        radius: if sharp { 0.0 } else { 14.0 },
         opacity: card,
         place: from_middle(size, scale, 0.94 + 0.06 * card),
         sheets: vec![Sheet {

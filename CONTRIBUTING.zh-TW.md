@@ -29,7 +29,7 @@ cd src-tauri && cargo test --workspace
 |---|---|
 | `src-tauri/crates/lyrics/` | 歌詞搜尋、比對、逐字推算、進度推算，以及目前這首歌要用哪一份。不依賴 Windows |
 | `src-tauri/src/overlay/` | 畫面內容：排版、捲動、工具列、封面、靈動島（`island.rs`）、切換樣子的動畫（`morph.rs`）、戰術介面（`tactical.rs`），並接上播放狀態與歌詞 |
-| `src-tauri/crates/render/` | 繪製：文字、折射玻璃、擷取後面的畫面，更新和安裝用的卡片（`card.rs`），以及設定視窗的控制項（`panel.rs`） |
+| `src-tauri/crates/render/` | 繪製：文字、折射玻璃、擷取後面的畫面，更新和安裝用的卡片（`card.rs`），設定視窗的控制項（`panel.rs`），以及戰術介面共用的圖形（`tactical.rs`） |
 | `src-tauri/crates/setup/` | 安裝程式：自己畫的畫面，包著 Tauri 產生的 NSIS 安裝檔，在背後安靜執行；改名前的版本由 `old.rs` 換掉 |
 | `src-tauri/fonts/` | 隨程式附上的字型，由 `scripts/fonts.py` 產生 |
 | `src-tauri/src/media.rs` | 讀取 Windows 系統媒體控制（SMTC），並分辨瀏覽器裡的 YouTube Music 和一般影片 |

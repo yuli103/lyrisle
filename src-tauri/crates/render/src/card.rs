@@ -5,9 +5,10 @@ use crate::{
     frame::{self, Behind, Content},
     glass::Paint,
     painter::{
-        label_style, Bar, Button, Label, Painter, Picture, Place, Rect, Text, GROUND, WHITE,
+        label_style, Bar, Button, Label, Painter, Picture, Place, Rect, Sheet, Text, GROUND, WHITE,
     },
     surface::Surface,
+    tactical::{self, stripes, word, SIGNAL},
     text::{Rasterizer, Style},
     tween::Tween,
     Gpu,
@@ -271,8 +272,30 @@ pub(crate) fn from_middle(size: (u32, u32), scale: f32, zoom: f32) -> Place {
     }
 }
 
+/// 戰術介面的底：上緣的名稱和斜紋，下載時後面有大大的百分比
+fn plate(view: &View, page: &Page, m: &Moment) -> Sheet {
+    let (w, h) = page.size;
+    let mut marks = tactical::plate(w, h);
+    marks.push(word("LYRISLE".into(), 8.5, (PAD, 10.0), WHITE, 0.6));
+    let band = Rect::new(w - PAD - 60.0, 12.0, 60.0, 6.0);
+    stripes(&mut marks, band, SIGNAL, 0.9);
+    if view.progress.is_some() {
+        let number = format!("{:02}", (m.progress * 100.0) as u32);
+        let size = 116.0;
+        let x = w - 18.0 - size * 0.56 * number.len() as f32;
+        let at = (x, page.bar.y - size * 1.12);
+        marks.push(word(number, size, at, WHITE, 0.07 * m.page));
+    }
+    Sheet {
+        clip: Rect::new(0.0, 0.0, w, h),
+        opacity: m.card,
+        marks,
+    }
+}
+
 fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
     let s = m.scale;
+    let sharp = tactical::on();
     let base = Paint {
         color: [1.0; 3],
         opacity: m.card * m.page,
@@ -325,20 +348,23 @@ fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
     Picture {
         size: m.size,
         scale: s,
-        color: WHITE,
-        ground: GROUND,
-        panel: 0.95,
-        slab: true,
-        radius: 14.0,
+        color: if sharp { SIGNAL } else { WHITE },
+        ground: if sharp { tactical::GROUND } else { GROUND },
+        panel: if sharp { 0.97 } else { 0.95 },
+        slab: !sharp,
+        radius: if sharp { 0.0 } else { 14.0 },
         opacity: m.card,
         // 出現和離開時稍微縮放，不是只有淡入淡出
         place: from_middle(m.size, s, 0.94 + 0.06 * m.card),
         frame: None,
-        decor: Vec::new(),
-        sharp: false,
+        decor: match sharp {
+            true => vec![plate(view, page, m)],
+            false => Vec::new(),
+        },
+        sharp,
         backdrop: 0.0,
         refract: false,
-        corners: (0.7, 5.0),
+        corners: (if sharp { 0.0 } else { 0.7 }, 5.0),
         art: None,
         past: 0.0,
         sheets: Vec::new(),
@@ -629,8 +655,9 @@ mod tests {
                 glass,
             };
             let picture = compose(view, &page, &moment);
+            let style = if tactical::on() { "" } else { "glass-" };
             save(
-                &format!("card-{name}-{scale}"),
+                &format!("card-{style}{name}-{scale}"),
                 size,
                 &bench.render(&photo, &picture),
             );
@@ -640,6 +667,13 @@ mod tests {
     #[test]
     fn previews() {
         let bench = &mut Bench::new();
+        for style in ["tactical", "glass"] {
+            tactical::set(style);
+            previews_of_one_style(bench);
+        }
+    }
+
+    fn previews_of_one_style(bench: &mut Bench) {
         shot(bench, "question", &question(), 1.0, false);
         let loading = View {
             title: "正在更新到 1.4.0".into(),
@@ -668,12 +702,12 @@ mod tests {
                 ],
             )
         };
-        shot(bench, "setup", &ready, 1.0, true);
+        shot(bench, "setup", &ready, 1.0, !tactical::on());
         let busy = View {
             progress: Some(0.5),
             ..hero("正在安裝…", Vec::new())
         };
-        shot(bench, "setup-busy", &busy, 0.5, true);
+        shot(bench, "setup-busy", &busy, 0.5, !tactical::on());
     }
 
     #[test]

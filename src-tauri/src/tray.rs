@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn previews_of_the_menu() {
         use crate::render::{
-            lang,
+            lang, tactical,
             testing::{back, save, Bench},
         };
         let bench = &mut Bench::new();
@@ -247,6 +247,14 @@ mod tests {
                 picture.size,
                 &bench.render(&photo, &picture),
             );
+            tactical::set("glass");
+            let picture = menu::sample_picture(&bench.painter.text, &view, 0, 1.25);
+            save(
+                &format!("menu-glass-{code}"),
+                picture.size,
+                &bench.render(&photo, &picture),
+            );
+            tactical::set("tactical");
         }
     }
 

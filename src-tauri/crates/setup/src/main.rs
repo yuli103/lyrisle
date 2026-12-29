@@ -11,7 +11,7 @@ use old::Old;
 use render::{
     card::{Card, Look, View, CLOSE},
     lang::{self, tr, LANGS},
-    say,
+    say, tactical,
 };
 use std::{
     fs, io,
@@ -41,6 +41,9 @@ fn main() {
     let settings = std::env::var_os("APPDATA").map(|dir| Path::new(&dir).join(SETTINGS));
     let saved = settings.as_deref().and_then(saved_language);
     lang::set(saved.as_deref().unwrap_or("auto"));
+    // 第一次安裝用預設的樣子，更新時照程式裡選的
+    let panels = settings.as_deref().and_then(|s| saved_value(s, "panels"));
+    tactical::set(panels.as_deref().unwrap_or_default());
     let folder = match unpack() {
         Ok(folder) => folder,
         Err(e) => return eprintln!("無法建立暫存資料夾：{e}"),
@@ -120,9 +123,13 @@ fn run(card: &Card, folder: &Path, settings: Option<&Path>, update: bool) {
 
 /// 裝過的話，用程式裡選的語言
 fn saved_language(settings: &Path) -> Option<String> {
+    saved_value(settings, "language")
+}
+
+fn saved_value(settings: &Path, key: &str) -> Option<String> {
     let text = fs::read_to_string(settings.join("settings.json")).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Some(value["language"].as_str()?.to_string())
+    Some(value[key].as_str()?.to_string())
 }
 
 /// 程式開啟時會讀這個檔案，讀完就刪掉。不直接改 settings.json，
@@ -332,6 +339,7 @@ mod tests {
         assert_eq!(saved_language(&folder), None); // 1.7.0 以前沒有這個設定
         fs::write(folder.join("settings.json"), r#"{ "language": "en" }"#).unwrap();
         assert_eq!(saved_language(&folder).as_deref(), Some("en"));
+        assert_eq!(saved_value(&folder, "panels"), None); // 還沒有這個設定的版本
         fs::remove_dir_all(folder).unwrap();
     }
 

@@ -9,6 +9,7 @@ use crate::{
     painter::{Mark, Painter, Picture, Place, Rect, Sheet, GROUND, INK, WHITE},
     say,
     surface::Surface,
+    tactical::{self, block, slant, stripes, SIGNAL},
     text::{Rasterizer, Style},
     tween::Tween,
     Gpu,
@@ -194,6 +195,8 @@ struct Page {
     stops: Vec<Stop>,
     /// 內容總共多高
     high: f32,
+    /// 戰術介面的樣子，不是液態玻璃
+    sharp: bool,
 }
 
 pub(crate) fn plain(size: f32) -> Style {
@@ -239,6 +242,9 @@ fn morph(from: &[Mark], to: &[Mark], k: f32) -> Vec<Mark> {
     let blend = |a: &[f32; 3], b: &[f32; 3]| std::array::from_fn(|i| mix(a[i], b[i]));
     let one = |(i, new): (usize, &Mark)| {
         let mut out = new.clone();
+        if from.get(i) == Some(new) {
+            return out;
+        }
         match (from.get(i), &mut out) {
             (
                 Some(Mark::Fill {
@@ -288,7 +294,19 @@ fn morph(from: &[Mark], to: &[Mark], k: f32) -> Vec<Mark> {
 }
 
 fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
-    let mut page = Page::default();
+    let sharp = tactical::on();
+    let mut page = Page {
+        sharp,
+        ..Default::default()
+    };
+    // 戰術介面全部是直角
+    let round = |r: f32| if sharp { 0.0 } else { r };
+    // 選到的東西旁邊的色條；沒選到也畫一個看不見的，換的時候才會慢慢亮起
+    let mark = |to: &mut Vec<Mark>, rect: Rect, on: bool| {
+        if sharp {
+            to.push(fill(rect, 0.0, SIGNAL, on as u8 as f32));
+        }
+    };
     /// 字在範圍裡垂直置中，center 時水平也置中；回傳寬度
     fn word(
         text: &Rasterizer,
@@ -310,9 +328,12 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
         Ok(())
     }
 
-    let title = Style {
-        face: fonts::title(),
-        ..plain(24.0)
+    let title = match sharp {
+        true => plain(22.0),
+        false => Style {
+            face: fonts::title(),
+            ..plain(24.0)
+        },
     };
     let rect = Rect::new(26.0, 10.0, 300.0, HEAD - 14.0);
     word(
@@ -334,20 +355,35 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
     )?;
     page.stops.push(Stop {
         rect,
-        radius: 8.0,
+        radius: round(8.0),
         spot: Spot::Close,
     });
-    let tab_at = |i: usize| Rect::new(14.0, HEAD + i as f32 * 40.0, SIDE - 14.0, 34.0);
+    let wide = if sharp { SIDE } else { SIDE - 14.0 };
+    let tab_at = |i: usize| Rect::new(14.0, HEAD + i as f32 * 40.0, wide, 34.0);
     // 先畫底色，每一頁的順序才一樣，換頁時會滑過去
     let rect = tab_at(tab);
-    page.frame.push(fill(rect, 8.0, WHITE, 0.12));
-    let bar = Rect::new(rect.x, rect.y + 9.0, 3.0, rect.h - 18.0);
-    page.frame.push(fill(bar, 1.5, WHITE, 1.0));
+    if sharp {
+        page.frame.push(fill(rect, 0.0, WHITE, 0.95));
+        let bar = Rect::new(rect.x, rect.y, 4.0, rect.h);
+        page.frame.push(fill(bar, 0.0, SIGNAL, 1.0));
+    } else {
+        page.frame.push(fill(rect, 8.0, WHITE, 0.12));
+        let bar = Rect::new(rect.x, rect.y + 9.0, 3.0, rect.h - 18.0);
+        page.frame.push(fill(bar, 1.5, WHITE, 1.0));
+    }
     for (i, t) in view.tabs.iter().enumerate() {
         let rect = tab_at(i);
         let on = i == tab;
-        let place = Rect::new(rect.x + 14.0, rect.y, rect.w, rect.h);
-        let look = (WHITE, if on { 1.0 } else { 0.7 });
+        let front = if on && sharp { INK } else { WHITE };
+        let mut place = Rect::new(rect.x + 14.0, rect.y, rect.w, rect.h);
+        if sharp {
+            let number = format!("{:02}", i + 1);
+            let look = (front, if on { 0.7 } else { 0.4 });
+            let style = tactical::style(10.0);
+            word(text, &mut page.frame, &number, style, (place, false), look)?;
+            place.x += 22.0;
+        }
+        let look = (front, if on { 1.0 } else { 0.7 });
         word(
             text,
             &mut page.frame,
@@ -358,7 +394,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
         )?;
         page.stops.push(Stop {
             rect,
-            radius: 8.0,
+            radius: round(8.0),
             spot: Spot::Tab(i),
         });
     }
@@ -373,6 +409,10 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
         };
         let rect = Rect::new(LEFT, y, label.wrap, HIGH);
         if !item.label.is_empty() {
+            if sharp {
+                let tick = Rect::new(LEFT - 9.0, y + 10.0, 2.0, HIGH - 20.0);
+                to.push(fill(tick, 0.0, WHITE, 0.45));
+            }
             word(text, to, &item.label, label, (rect, false), (WHITE, 0.92))?;
         }
         match &item.control {
@@ -386,7 +426,8 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                         true => ((WHITE, 1.0), INK),
                         false => ((WHITE, 0.09), WHITE),
                     };
-                    to.push(fill(rect, 8.0, back.0, back.1));
+                    to.push(fill(rect, round(8.0), back.0, back.1));
+                    mark(to, Rect::new(rect.x, y, 4.0, ROW), row.on);
                     for (words, size, top, alpha) in
                         [(&row.title, 14.0, 5.0, 0.95), (&row.note, 12.0, 26.0, 0.65)]
                     {
@@ -403,7 +444,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                     }
                     page.stops.push(Stop {
                         rect,
-                        radius: 8.0,
+                        radius: round(8.0),
                         spot: Spot::Item(i, k),
                     });
                 }
@@ -412,10 +453,11 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
             // 內容和游標一直在變，在 picture 裡畫
             Control::Field { .. } => {
                 let rect = Rect::new(CONTROL, y, ROOM, HIGH);
-                to.push(fill(rect, 8.0, WHITE, 0.09));
+                to.push(fill(rect, round(8.0), WHITE, 0.09));
+                mark(to, Rect::new(rect.x, y + HIGH - 2.0, rect.w, 2.0), true);
                 page.stops.push(Stop {
                     rect,
-                    radius: 8.0,
+                    radius: round(8.0),
                     spot: Spot::Item(i, 0),
                 });
             }
@@ -430,19 +472,19 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                         (x, y) = (CONTROL, y + HIGH + GAP);
                     }
                     let rect = Rect::new(x, y, w, HIGH);
-                    let radius = if choice.color.is_some() {
+                    let radius = round(if choice.color.is_some() {
                         HIGH / 2.0
                     } else {
                         8.0
-                    };
+                    });
                     if let Some(sample) = choice.color {
                         let inner = Rect::new(x + 5.0, y + 5.0, HIGH - 10.0, HIGH - 10.0);
-                        to.push(fill(inner, inner.w / 2.0, sample, 1.0));
+                        to.push(fill(inner, round(inner.w / 2.0), sample, 1.0));
                         let ring = Rect::new(x + 1.0, y + 1.0, HIGH - 2.0, HIGH - 2.0);
                         to.push(Mark::Fill {
                             rect: ring.zoom(if choice.on { 1.0 } else { 0.7 }),
-                            radius: radius - 1.0,
-                            color: WHITE,
+                            radius: round(radius - 1.0),
+                            color: if sharp { SIGNAL } else { WHITE },
                             alpha: choice.on as u8 as f32,
                             line: 2.0,
                         });
@@ -452,6 +494,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                             false => ((WHITE, 0.09), (WHITE, 0.9)),
                         };
                         to.push(fill(rect, radius, back.0, back.1));
+                        mark(to, Rect::new(x, y + HIGH - 3.0, w, 3.0), choice.on);
                         word(text, to, &choice.label, plain(13.5), (rect, true), front)?;
                     }
                     page.stops.push(Stop {
@@ -465,15 +508,16 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
             Control::Switch { on, .. } => {
                 let rect = Rect::new(CONTROL, y + 3.0, 44.0, 24.0);
                 let (back, knob, x) = match on {
+                    true if sharp => ((SIGNAL, 1.0), INK, rect.x + 23.0),
                     true => ((WHITE, 1.0), INK, rect.x + 23.0),
                     false => ((WHITE, 0.2), WHITE, rect.x + 3.0),
                 };
-                to.push(fill(rect, 12.0, back.0, back.1));
+                to.push(fill(rect, round(12.0), back.0, back.1));
                 let knob_at = Rect::new(x, rect.y + 3.0, 18.0, 18.0);
-                to.push(fill(knob_at, 9.0, knob, 0.95));
+                to.push(fill(knob_at, round(9.0), knob, 0.95));
                 page.stops.push(Stop {
                     rect,
-                    radius: 12.0,
+                    radius: round(12.0),
                     spot: Spot::Item(i, 0),
                 });
             }
@@ -492,7 +536,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                 if track.is_empty() {
                     to.push(fill(line, 2.0, WHITE, 0.2));
                     let sung = Rect::new(line.x, line.y, knob - rect.x + KNOB / 2.0, 4.0);
-                    to.push(fill(sung, 2.0, WHITE, 1.0));
+                    to.push(fill(sung, 2.0, if sharp { SIGNAL } else { WHITE }, 1.0));
                 }
                 let w = line.w / track.len().max(1) as f32;
                 for (k, sample) in track.iter().enumerate() {
@@ -506,14 +550,23 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                         1.0,
                     ));
                 }
-                let knob = Rect::new(knob, y + (HIGH - KNOB) / 2.0, KNOB, KNOB);
-                to.push(fill(knob, KNOB / 2.0, WHITE, 1.0));
+                let mut knob = Rect::new(knob, y + (HIGH - KNOB) / 2.0, KNOB, KNOB);
+                if sharp {
+                    // 刻度在軌道下面，把手是細長的方塊
+                    for k in 0..=10 {
+                        let x = rect.x + KNOB / 2.0 + (rect.w - KNOB) * k as f32 / 10.0;
+                        let tick = Rect::new(x - 0.5, y + HIGH - 7.0, 1.0, 4.0);
+                        to.push(fill(tick, 0.0, WHITE, 0.3));
+                    }
+                    knob = Rect::new(knob.x + 4.0, knob.y - 1.0, 8.0, KNOB + 2.0);
+                }
+                to.push(fill(knob, round(KNOB / 2.0), WHITE, 1.0));
                 let place = Rect::new(rect.x + rect.w + 12.0, y, VALUE, HIGH);
                 let look = (WHITE, 0.8);
                 word(text, to, value_text, plain(13.0), (place, false), look)?;
                 page.stops.push(Stop {
                     rect,
-                    radius: 8.0,
+                    radius: round(8.0),
                     spot: Spot::Item(i, 0),
                 });
             }
@@ -917,6 +970,37 @@ impl Desk {
         Some((rect.x + INSET + field.caret, rect.y + 5.0))
     }
 
+    /// 戰術介面的底：標題下的線、頁碼和左下角的大編號
+    fn plate(&self, now: f64) -> Vec<Mark> {
+        let mut marks = tactical::plate(WIDTH, self.high);
+        let (left, right) = (14.0, WIDTH - 14.0);
+        marks.push(slant(left - 2.0, 24.0, 4.0, 22.0, SIGNAL, 1.0));
+        let line = HEAD - 7.0;
+        marks.push(block(left, line, right - left, 1.0, WHITE, 0.22));
+        marks.push(block(left, line - 1.0, SIDE, 3.0, WHITE, 0.8));
+        let band = Rect::new(right - 60.0, line - 3.0, 60.0, 6.0);
+        stripes(&mut marks, band, WHITE, 0.55);
+        // 分頁和內容中間的刻度
+        let (top, long) = (HEAD + 4.0, self.high - HEAD - FOOT - 8.0);
+        let count = (long / 12.0) as usize;
+        marks.extend((0..=count).map(|i| {
+            let wide = if i % 5 == 0 { 5.0 } else { 2.0 };
+            block(SIDE + 17.0, top + i as f32 * 12.0, wide, 1.0, WHITE, 0.25)
+        }));
+        let (at, of) = (self.tab + 1, self.view.tabs.len());
+        let page = format!("{at:02} / {of:02}");
+        marks.push(tactical::word(page, 10.0, (WIDTH - 98.0, 26.0), WHITE, 0.6));
+        // 換頁時新的編號慢慢出現
+        let k = match self.turned == 0.0 {
+            true => 1.0,
+            false => self.change.get(now),
+        };
+        let spot = (left, self.high - 118.0);
+        let number = format!("{at:02}");
+        marks.push(tactical::word(number, 92.0, spot, WHITE, 0.09 * k));
+        marks
+    }
+
     fn picture(
         &mut self,
         size: (u32, u32),
@@ -999,8 +1083,8 @@ impl Desk {
             };
             to.push(Mark::Fill {
                 rect: Rect::new(x - 2.0, y - 2.0, w + 4.0, h + 4.0),
-                radius: radius + 2.0,
-                color: WHITE,
+                radius: if self.page.sharp { 0.0 } else { radius + 2.0 },
+                color: if self.page.sharp { SIGNAL } else { WHITE },
                 alpha,
                 line: 1.5,
             });
@@ -1009,7 +1093,18 @@ impl Desk {
             let h = body.h * body.h / self.page.high;
             let y = body.y + shift / self.page.high * body.h;
             let thumb = Rect::new(WIDTH - 10.0, y, 4.0, h);
-            marks.push(fill(thumb, 2.0, WHITE, 0.25));
+            marks.push(fill(
+                thumb,
+                if self.page.sharp { 0.0 } else { 2.0 },
+                WHITE,
+                0.25,
+            ));
+        }
+        let sharp = self.page.sharp;
+        if sharp {
+            let mut back = self.plate(now);
+            back.append(&mut frame);
+            frame = back;
         }
         let sheet = |clip, marks| Sheet {
             clip,
@@ -1020,10 +1115,11 @@ impl Desk {
             size,
             scale,
             color: WHITE,
-            slab: true,
-            ground: GROUND,
+            slab: !sharp,
+            sharp,
+            ground: if sharp { tactical::GROUND } else { GROUND },
             panel: 0.98,
-            radius: 14.0,
+            radius: if sharp { 0.0 } else { 14.0 },
             opacity: card,
             place: from_middle(size, scale, 0.94 + 0.06 * card),
             sheets: vec![
@@ -1302,7 +1398,8 @@ impl Content for State {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        if next != self.desk.view {
+        // 樣子也可能在設定裡換了
+        if next != self.desk.view || tactical::on() != self.desk.page.sharp {
             self.desk.set(next, &self.painter.text, now)?;
         }
         let scale = unsafe { GetDpiForWindow(self.hwnd) as f32 / 96.0 };

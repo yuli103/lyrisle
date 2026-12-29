@@ -14,7 +14,7 @@ mod tray;
 mod update;
 mod window;
 
-use ::render::{self, lang, say};
+use ::render::{self, lang, say, tactical};
 use overlay::{Event, Report};
 use settings::{Layout, Mode, Settings};
 use std::{
@@ -92,6 +92,7 @@ fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
         settings.clone()
     };
     lang::set(&next.language);
+    tactical::set(&next.panels);
     state.tell(Event::Settings(next.clone()));
     let _ = state.save.send(());
     refresh_tray(app);
@@ -150,7 +151,6 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
     match name {
         "fullscreen" => set_fullscreen(app, !state.settings().fullscreen),
         "island" => toggle_island(app),
-        "tactical" => drop(update(app, |s| s.tactical = !s.tactical)),
         "exitFullscreen" => set_fullscreen(app, false),
         "alwaysOnTop" => {
             let next = update(app, |s| s.always_on_top = !s.always_on_top);
@@ -371,6 +371,7 @@ pub fn run() {
                 settings.language = language;
             }
             lang::set(&settings.language);
+            tactical::set(&settings.panels);
             if first {
                 // 翻譯只有中文的，看其他語言的人多半用不到
                 settings.translation = lang::now() == lang::Lang::Zh;

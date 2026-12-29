@@ -85,8 +85,10 @@ pub struct Settings {
     pub island_shape: String,
     /// 往上隱藏：never、idle 沒有歌詞時、always 滑鼠碰到上緣才出現
     pub island_hide: String,
-    /// 戰術介面：編號、角框、斜紋和時間軸
+    /// 歌詞畫面用戰術介面：編號、角框、斜紋和時間軸
     pub tactical: bool,
+    /// 設定、選單、更新和安裝的畫面：tactical 或 glass（液態玻璃）；安裝程式也會讀
+    pub panels: String,
     /// 永遠在其他視窗的上面
     pub always_on_top: bool,
     /// 歌詞旁邊的小字：中文翻譯、羅馬拼音
@@ -128,6 +130,7 @@ impl Default for Settings {
             island_shape: "pill".into(),
             island_hide: "idle".into(),
             tactical: true,
+            panels: "tactical".into(),
             always_on_top: true,
             translation: true,
             roman: false,

@@ -1,7 +1,7 @@
 //! 自己畫的視窗共用的部分：每個視窗有自己的執行緒，用計時器重畫；
 //! 這樣拖曳視窗時動畫也不會停。
 
-use crate::{capture::Capture, painter::Painter};
+use crate::{capture::Capture, painter::Painter, tactical};
 use std::{cell::RefCell, sync::mpsc, thread::JoinHandle};
 use windows::{
     core::{w, Result, HSTRING, PCWSTR},
@@ -168,27 +168,50 @@ pub(crate) struct Behind {
     capture: Option<Capture>,
     /// 擷取不到就用一般的底色，不再試
     off: bool,
+    /// 戰術介面不透明，不用擷取，截圖也拍得到
+    solid: bool,
 }
 
 impl Behind {
     pub fn new(hwnd: HWND) -> Self {
-        // 截得到自己的話畫面會無限重疊
-        let hidden = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
-        Self {
+        let mut behind = Self {
             hwnd,
             capture: None,
-            off: hidden.is_err(),
+            off: false,
+            solid: true,
+        };
+        if !tactical::on() {
+            behind.open();
         }
+        behind
+    }
+
+    /// 改成透出後面的桌面
+    fn open(&mut self) {
+        self.solid = false;
+        // 截得到自己的話畫面會無限重疊
+        let hidden = unsafe { SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE) };
+        self.off = hidden.is_err();
     }
 
     /// 還在等第一張畫面
     pub fn waiting(&self) -> bool {
-        !self.off && self.capture.as_ref().is_none_or(|c| c.empty())
+        !self.solid && !self.off && self.capture.as_ref().is_none_or(|c| c.empty())
     }
 
     /// 回傳玻璃有沒有東西可以看、和上次比有沒有變
     pub fn look(&mut self, painter: &mut Painter, r: &RECT) -> Result<(bool, bool)> {
-        if self.off {
+        // 在設定裡換了樣子
+        if self.solid != tactical::on() {
+            if self.solid {
+                self.open();
+            } else {
+                self.solid = true;
+                self.capture = None;
+                let _ = unsafe { SetWindowDisplayAffinity(self.hwnd, WDA_NONE) };
+            }
+        }
+        if self.solid || self.off {
             return Ok((false, false));
         }
         let monitor = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) };

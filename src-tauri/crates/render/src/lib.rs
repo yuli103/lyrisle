@@ -11,6 +11,7 @@ pub mod menu;
 pub mod painter;
 pub mod panel;
 pub mod surface;
+pub mod tactical;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod text;

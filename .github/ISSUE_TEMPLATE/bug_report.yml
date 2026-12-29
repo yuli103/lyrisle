@@ -1,0 +1,51 @@
+name: Something is not working / 回報問題
+description: Lyrics do not show, the window misbehaves, the app closes, and so on / 歌詞不出現、視窗不正常、程式關閉等
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, 繁體中文 and 日本語 are all welcome. Please do not paste full song lyrics.
+        可以用中文、英文或日文填寫。請不要貼上整首歌詞。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / 發生了什麼事？
+      description: Say what you expected as well. A screenshot helps. / 也請寫下原本以為會怎樣，附上截圖更好。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too? / 怎麼做會發生？
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: input
+    id: version
+    attributes:
+      label: Lyrisle version / 詞島的版本
+      description: Settings > About / 「設定」→「關於」
+      placeholder: 2.0.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version / Windows 版本
+      description: Press Win+R and run winver / 按 Win+R，輸入 winver
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Where does it happen? / 在哪裡發生？
+      multiple: true
+      options:
+        - Small window / 小視窗
+        - Island / 靈動島
+        - Full screen / 全螢幕
+        - Settings or tray menu / 設定或系統匣選單
+        - Installing or updating / 安裝或更新

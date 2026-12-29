@@ -1,0 +1,42 @@
+name: Lyrics are wrong or missing / 歌詞不對或找不到
+description: One song shows the wrong lyrics, the wrong timing, or nothing / 某一首歌的歌詞不對、時間不對，或找不到
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lyrics come from [LRCLIB](https://lrclib.net) and [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db). If neither has the song, adding it there helps everyone.
+        歌詞來自這兩個公開的歌詞庫，兩邊都沒有的話，可以到那裡新增。請不要在這裡貼上整首歌詞。
+  - type: input
+    id: song
+    attributes:
+      label: Song and artist / 歌名和歌手
+      description: Exactly as the player shows them / 照播放程式顯示的寫
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the song / 歌曲連結
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What is wrong? / 哪裡不對？
+      options:
+        - No lyrics found / 找不到歌詞
+        - Lyrics of another song / 是別首歌的歌詞
+        - Right lyrics, wrong timing / 歌詞對，時間不對
+        - Something else / 其他
+    validations:
+      required: true
+  - type: input
+    id: lrclib
+    attributes:
+      label: Is it on LRCLIB? / LRCLIB 有嗎？
+      description: Search on lrclib.net and paste the link if you find it / 在 lrclib.net 搜尋，找得到的話貼上連結
+  - type: input
+    id: version
+    attributes:
+      label: Lyrisle version / 詞島的版本
+      placeholder: 2.0.0
+    validations:
+      required: true

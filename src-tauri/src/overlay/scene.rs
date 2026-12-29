@@ -149,9 +149,9 @@ pub fn message(status: Status) -> &'static str {
             "歌詞を検索しています…",
         ]),
         Status::Missing => tr([
-            "找不到這首歌的同步歌詞",
-            "No synced lyrics found for this song",
-            "この曲の同期歌詞が見つかりません",
+            "找不到同步歌詞，可以從系統匣手動搜尋",
+            "No synced lyrics found. Try Find lyrics in the tray menu",
+            "同期歌詞が見つかりません。通知領域のメニューから探せます",
         ]),
         Status::Instrumental => tr(["♪ 純音樂", "♪ Instrumental", "♪ インストゥルメンタル"]),
         Status::Unsure => tr([

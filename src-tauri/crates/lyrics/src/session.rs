@@ -5,6 +5,7 @@
 
 use crate::{
     chinese::localize,
+    own::Own,
     search::{arrange, Choices},
     timing::{finish, Timing},
     tracker, Line, Track, Version,
@@ -59,6 +60,8 @@ pub struct Session {
     pub lyrics: Lyrics,
     /// 歌曲 → 選過的版本
     pub choices: HashMap<String, String>,
+    /// 歌曲 → 使用者自己指定的歌詞，排在第一份
+    pub own: HashMap<String, Own>,
     cache: Vec<(String, Choices)>,
     track: Option<Track>,
     scheduled: String,
@@ -115,7 +118,7 @@ impl Session {
         self.track = Some(track.clone());
         if changed {
             self.id += 1; // 讓上一首還沒回來的結果作廢
-            self.lyrics = empty(Status::Loading);
+            self.wait(track);
         }
         let key = cache_key(track);
         if key == self.scheduled {
@@ -146,14 +149,16 @@ impl Session {
             self.show(&lookup.track);
             return false;
         }
-        self.lyrics = empty(Status::Loading);
+        self.wait(&lookup.track);
         true
     }
 
     /// 精確查詢命中就先顯示，等全部到齊比對過再決定用哪一份
     pub fn preview(&mut self, lookup: &Lookup, version: &Version) {
         let track = &lookup.track;
-        if lookup.id == self.id && !self.choices.contains_key(&tracker::key(track)) {
+        let key = tracker::key(track);
+        if lookup.id == self.id && !self.choices.contains_key(&key) && !self.own.contains_key(&key)
+        {
             self.lyrics = present(version, track.duration);
         }
     }
@@ -170,7 +175,8 @@ impl Session {
         }
         let key = cache_key(&lookup.track);
         let Ok(entries) = lrclib else {
-            if amll.iter().any(|v| v.sure) {
+            let own = self.own.contains_key(&tracker::key(&lookup.track));
+            if own || amll.iter().any(|v| v.sure) {
                 // 先用 AMLL 的，連上後會再核對
                 self.display(&lookup.track, &arrange(&[], &amll));
             } else {
@@ -192,14 +198,57 @@ impl Session {
         self.cache.iter().find(|(k, _)| *k == key).map(|(_, c)| c)
     }
 
-    fn show(&mut self, track: &Track) {
-        if let Some(choices) = self.cached(track).cloned() {
-            self.display(track, &choices);
+    /// 還在查的時候：自己指定的歌詞不用等，除非這首歌後來選了別份
+    fn wait(&mut self, track: &Track) {
+        let key = tracker::key(track);
+        let own = self.own.get(&key).is_some_and(|own| {
+            let chosen = self.choices.get(&key);
+            chosen.is_none_or(|id| *id == own.id || id == HIDDEN)
+        });
+        match own {
+            true => self.show(track),
+            false => self.lyrics = empty(Status::Loading),
         }
     }
 
+    fn show(&mut self, track: &Track) {
+        let choices = self.cached(track).cloned().unwrap_or_default();
+        self.display(track, &choices);
+    }
+
+    /// 查到的加上自己指定的
+    fn versions(&self, track: &Track, choices: &Choices) -> Choices {
+        let Some(own) = self.own.get(&tracker::key(track)) else {
+            return choices.clone();
+        };
+        let others = choices.versions.iter().filter(|v| v.id != own.id);
+        Choices {
+            versions: std::iter::once(own.version())
+                .chain(others.cloned())
+                .collect(),
+            found: true,
+        }
+    }
+
+    /// 指定某首歌的歌詞，None 是改回自動；那首歌正在播的話馬上換。
+    /// 選擇會改變，要存檔；回傳需要的查詢
+    pub fn set_own(&mut self, key: &str, own: Option<Own>) -> Option<Lookup> {
+        self.choices.remove(key);
+        match own {
+            Some(own) => self.own.insert(key.into(), own),
+            None => self.own.remove(key),
+        };
+        let track = self.track.clone().filter(|t| tracker::key(t) == key)?;
+        if self.own.contains_key(key) || self.cached(&track).is_some() {
+            self.show(&track);
+            return None;
+        }
+        Some(self.lookup(Duration::ZERO, true))
+    }
+
     /// 依照記住的選擇，或預設的第一份來顯示
-    fn display(&mut self, track: &Track, Choices { versions, found }: &Choices) {
+    fn display(&mut self, track: &Track, choices: &Choices) {
+        let Choices { versions, found } = self.versions(track, choices);
         let chosen = self.choices.get(&tracker::key(track));
         let count = versions.len();
         let index = match chosen {
@@ -232,16 +281,18 @@ impl Session {
         let Some(track) = self.track.clone() else {
             return false;
         };
-        let Some(Choices { versions, .. }) = self.cached(&track) else {
+        let key = tracker::key(&track);
+        let cached = self.cached(&track);
+        if cached.is_none() && !self.own.contains_key(&key) {
             return false;
-        };
+        }
+        let Choices { versions, .. } = self.versions(&track, &cached.cloned().unwrap_or_default());
         let next = self.lyrics.index.map_or(0, |i| i + 1);
         let chosen = match next.cmp(&versions.len()) {
             std::cmp::Ordering::Less => Some(versions[next].id.clone()),
             std::cmp::Ordering::Equal => Some(HIDDEN.into()),
             std::cmp::Ordering::Greater => None,
         };
-        let key = tracker::key(&track);
         match chosen {
             Some(id) => self.choices.insert(key, id),
             None => self.choices.remove(&key),

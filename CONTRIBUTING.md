@@ -39,9 +39,11 @@ Code comments are in Traditional Chinese. Text that users see is written in Trad
 | `src-tauri/src/drag.rs` | Moving the window with the right mouse button |
 | `src-tauri/src/tray.rs` | Tray menu |
 | `src-tauri/src/preferences.rs` | Which settings the Settings window has, and how they are applied |
+| `src-tauri/src/finder.rs` | The Find lyrics window: searching by hand and importing LRC files |
 | `src-tauri/src/autostart.rs` | Starting with Windows |
 | `src-tauri/src/update.rs` | Checking for and downloading new versions, and showing what's new |
 | `scripts/build.js` | Builds the installer |
+| `scripts/licenses.js` | Collects the license texts of the Rust packages for the installer |
 | `scripts/release.js` | For the maintainer: tests, builds, signs and uploads a release to GitHub Releases |
 | `README*.md`, `CHANGELOG*.md` | Product guide and release notes in English, Traditional Chinese and Japanese. Update all three when a feature changes |
 | `images/` | Images for the product guide, drawn by `cargo test --lib showcase` and the preview tests |
@@ -54,12 +56,14 @@ Code comments are in Traditional Chinese. Text that users see is written in Trad
 2. Word-by-word lyrics from LRCLIB ([Lyricsfile](https://github.com/tranxuanthang/lyricsfile)).
 3. When only line timing is available, word timing is estimated from the number of syllables.
 
+Lyrics the user picked by hand or imported (`own.rs`, saved in `own-lyrics.json`) always come first.
+
 Finding nothing is better than showing the wrong lyrics. The title, artist, duration and language version all have to match, and when a song has several entries, the one that agrees with most of the others is used.
 
 ## Known limitations
 
 - With refractive glass, lyrics in the small window do not appear in screenshots, recordings or screen sharing. Full screen refracts its own background, so it can be captured.
 - Island mode uses its own background color instead of refractive glass. While switching modes, glass text briefly turns into plain text.
-- Only lyrics from AMLL have translations and romanization. A few files keep translations in the file header, which is not shown yet.
+- Only lyrics from AMLL have translations and romanization, except imported LRC files that put a translation at the same time as the line. A few files keep translations in the file header, which is not shown yet.
 - Dragging with the right mouse button over the lyrics always moves the window, so the app behind does not receive it. A single right-click is not affected.
 - Games in exclusive full screen cover the window. Use borderless window mode instead.

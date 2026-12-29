@@ -5,6 +5,7 @@ pub mod demo;
 pub mod lrclib;
 pub mod lyricsfile;
 pub mod matching;
+pub mod own;
 pub mod search;
 pub mod session;
 pub mod timing;

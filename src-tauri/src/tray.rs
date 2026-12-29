@@ -175,6 +175,17 @@ fn menu(s: &Settings, status: &Report, taken: &[&str], visible: bool, screens: b
                 )
             },
             Row {
+                off: status.song.is_none(),
+                ..row(
+                    "findLyrics",
+                    tr([
+                        "手動搜尋或匯入歌詞",
+                        "Find or import lyrics",
+                        "歌詞を探す／読み込む",
+                    ]),
+                )
+            },
+            Row {
                 line: true,
                 off: !screens,
                 ..row(

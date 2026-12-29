@@ -472,6 +472,11 @@ fn view(
         ),
         item(tr(["換句動畫", "Line animation", "行送りの動き"]), "", options("motion", &MOTIONS, &s.motion)),
         item(
+            tr(["這首歌的歌詞", "This song's lyrics", "この曲の歌詞"]),
+            tr(["找不到或不對時，自己搜尋或匯入 LRC 檔。", "Search yourself or import an LRC file when the lyrics are missing or wrong.", "見つからないときや違うときに、自分で検索するか LRC ファイルを読み込めます。"]),
+            actions(&[(tr(["手動搜尋或匯入", "Find or import", "探す／読み込む"]), "findLyrics")]),
+        ),
+        item(
             tr(["這首歌的時間", "This song", "この曲の時間"]),
             &say!(
                 "每首歌分開記住。提前 {}，延後 {}", "Remembered for each song. Earlier {}, later {}", "曲ごとに記憶します。早く {}、遅く {}",
@@ -692,7 +697,7 @@ mod tests {
             .flat_map(|c| match c {
                 Control::Options(list) => list.iter().map(|c| c.id.as_str()).collect(),
                 Control::Switch { id, .. } => vec![id.as_str()],
-                Control::Slider { .. } => Vec::new(),
+                _ => Vec::new(),
             })
             .filter(|id| !id.contains('='))
             .collect();
@@ -703,6 +708,7 @@ mod tests {
                 "snow",
                 "translation",
                 "roman",
+                "findLyrics",
                 "earlier",
                 "later",
                 "resetLead",

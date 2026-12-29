@@ -11,14 +11,26 @@ use crate::{
     window, App, HOTKEYS,
 };
 use tauri::{
+    image::Image,
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager,
 };
+use windows::Win32::UI::HiDpi::GetDpiForSystem;
+
+/// 系統匣的圖示很小，用照尺寸畫的那張，不拿大圖縮小
+fn sized(dpi: u32) -> &'static [u8] {
+    match dpi {
+        0..=96 => include_bytes!("../icons/16x16.png"),
+        97..=120 => include_bytes!("../icons/20x20.png"),
+        121..=144 => include_bytes!("../icons/24x24.png"),
+        _ => include_bytes!("../icons/32x32.png"),
+    }
+}
 
 pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let mut builder = TrayIconBuilder::with_id("main");
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+    if let Ok(icon) = Image::from_bytes(sized(unsafe { GetDpiForSystem() })) {
+        builder = builder.icon(icon);
     }
     builder
         .on_tray_icon_event(|tray, event| {
@@ -219,6 +231,14 @@ fn shorten(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_is_drawn_at_its_own_size() {
+        for (dpi, size) in [(96, 16), (120, 20), (144, 24), (192, 32)] {
+            let icon = Image::from_bytes(super::sized(dpi)).unwrap();
+            assert_eq!((icon.width(), icon.height()), (size, size));
+        }
+    }
 
     #[test]
     fn previews_of_the_menu() {

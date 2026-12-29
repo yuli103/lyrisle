@@ -5,6 +5,7 @@ English notes start with the first version that has an English interface. Earlie
 ## Unreleased
 
 - The tactical look picks up an industrial style: yellow and black hazard bars, the line number on a white plate, and a yellow mark in the lower right corner. Full screen and large windows also show contour lines that differ for every song. Button icons now have square corners.
+- New app icon: a vinyl record whose label is the sun, with a palm tree on a small island. The tray and taskbar sizes are drawn separately, so they stay clear when small.
 
 ## 2.1.0
 

@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="images/icon.png" alt="Lyrisle" width="96">
+<img src="images/app-icon.png" alt="Lyrisle" width="96">
 
 # Lyrisle
 

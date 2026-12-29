@@ -360,7 +360,7 @@ fn view(search: &Search, report: &Report) -> View {
         Progress::Done => say!(
             "找到 {count} 份。選一份馬上套用，並記住這首歌的選擇。",
             "{count} found. Pick one to use it now and remember it for this song.",
-            "{count} 件見つかりました。選ぶとすぐに切り替わり、この曲の歌詞として記憶します。"
+            "{count} 件見つかりました。選ぶとすぐに使い、この曲用に記憶します。"
         ),
     };
     // 選過或匯入過，才有東西可以改回來

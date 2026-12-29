@@ -1035,6 +1035,21 @@ impl Desk {
     }
 }
 
+/// 把 WM_CHAR 送來的拼成完整的字；half 是先到的那一半
+fn whole(half: &mut Option<u16>, unit: u16) -> Option<String> {
+    // 退格、Tab 和 Ctrl 組合鍵也會送來，而且可能插在兩半中間
+    if char::from_u32(unit as u32).is_some_and(char::is_control) {
+        return None;
+    }
+    if (0xd800..0xdc00).contains(&unit) {
+        *half = Some(unit);
+        return None;
+    }
+    let units: Vec<u16> = half.take().into_iter().chain([unit]).collect();
+    // 只剩後半的話拼不出字，不要留下「�」
+    String::from_utf16(&units).ok()
+}
+
 /// 畫格子裡的字、全選的底色和一閃一閃的游標
 fn write(to: &mut Vec<Mark>, field: &Field, rect: Rect, (on, k): (bool, f32), now: f64) {
     let left = rect.x + INSET;
@@ -1212,19 +1227,9 @@ impl State {
     }
 
     fn type_char(&mut self, unit: u16) -> Result<()> {
-        let units = match (unit, self.half.take()) {
-            (0xd800..=0xdbff, _) => {
-                self.half = Some(unit);
-                return Ok(());
-            }
-            (_, Some(first)) => vec![first, unit],
-            _ => vec![unit],
-        };
-        let words = String::from_utf16_lossy(&units);
-        // 退格、Enter 和 Ctrl 組合鍵也會送來
-        if words.chars().any(char::is_control) {
+        let Some(words) = whole(&mut self.half, unit) else {
             return Ok(());
-        }
+        };
         let id = self.desk.edit(&self.painter.text, |f| {
             f.insert(&words);
             Ok(())
@@ -1577,6 +1582,19 @@ mod tests {
     }
 
     #[test]
+    fn characters_sent_in_halves_are_joined() {
+        let mut half = None;
+        let mut feed = |units: &[u16]| -> String {
+            units.iter().filter_map(|u| whole(&mut half, *u)).collect()
+        };
+        let [first, second] = [0xd83d, 0xde00]; // 😀
+        assert_eq!(feed(&[first, second]), "😀");
+        assert_eq!(feed(&[first, 9, second, 8, 13]), "😀");
+        assert_eq!(feed(&[second]), "");
+        assert_eq!(feed(&[0x6b4c, 0x20]), "歌 ");
+    }
+
+    #[test]
     fn dragging_a_slider_sends_each_step_once() {
         let bench = Bench::new();
         let mut desk = Desk::new(view(), HEIGHT, &bench.painter.text).unwrap();
@@ -1650,10 +1668,15 @@ mod tests {
     #[ignore]
     fn real_panel() {
         // 測試的執行緒不看縮放比例的話，讀到的位置會被換算過
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         use windows::Win32::UI::HiDpi::{
             SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         };
-        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        unsafe {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            // 主程式一直有別的執行緒用著 COM；這裡沒有的話，視窗的執行緒一結束 COM 就整個關掉
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
         let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").into();
         let (panel, picks) = Panel::open(fonts, view()).unwrap();
         let hwnd = HWND(panel.hwnd as _);

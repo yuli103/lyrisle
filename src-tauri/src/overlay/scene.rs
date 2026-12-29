@@ -35,6 +35,8 @@ const REPEAT: f64 = 0.09;
 const GREET: f64 = 3.6;
 /// 占滿螢幕時，滑鼠停多久就把工具列和游標收起來
 const IDLE: f64 = 3.0;
+/// 換歌後等新封面多久，才把上一張收掉；封面通常比歌名晚一點到
+const COVER_WAIT: f64 = 1.8;
 /// 逐字前緣的水波起伏幾個字
 const WAVE: f32 = 0.2;
 /// 收放封面的動畫多長
@@ -114,6 +116,8 @@ pub struct Scene {
     glide: Tween,
     /// 封面的圖已經有了
     pictured: Tween,
+    /// 從什麼時候開始手上的封面不是這首歌的
+    outdated: Option<f64>,
     /// 占滿螢幕時，封面做成的背景
     pub(super) backdrop: Tween,
 }
@@ -228,6 +232,7 @@ impl Scene {
             leaving: Rect::default(),
             glide: Tween::at(1.0),
             pictured: Tween::default(),
+            outdated: None,
             backdrop: Tween::default(),
             song_lead: 0.0,
             tracker: Tracker::default(),
@@ -255,6 +260,14 @@ impl Scene {
     }
 
     pub fn set_lyrics(&mut self, lyrics: Lyrics) {
+        if !self.settled && self.same_words(&lyrics) {
+            // 只是查完後補上來源、份數或更準的時間；字都一樣就不用重新進場
+            for (row, line) in self.stage.rows.iter_mut().zip(&lyrics.lines) {
+                row.line = line.clone();
+            }
+            self.lyrics = lyrics;
+            return;
+        }
         self.lyrics = lyrics;
         self.entering = !self.settled;
         self.ghosts = match self.settled {
@@ -263,13 +276,22 @@ impl Scene {
         };
         self.came = Tween::at(if self.settled { 1.0 } else { 0.0 });
         let vertical = self.settings.vertical();
-        self.stage.set(&self.lyrics.lines, |l| match &l.words {
-            // 間奏的圓點只寫在逐字資料裡
-            Some(dots) if l.rest => dots.iter().map(|w| w.text.as_str()).collect(),
-            _ if vertical => widen(&l.text),
-            _ => l.text.clone(),
-        });
+        self.stage.set(&self.lyrics.lines, |l| shown(l, vertical));
         self.arranged = None;
+    }
+
+    /// 畫面上的每一句都和 next 一樣，時間可以不同
+    fn same_words(&self, next: &Lyrics) -> bool {
+        let (rows, vertical) = (&self.stage.rows, self.settings.vertical());
+        !rows.is_empty()
+            && self.lyrics.status == next.status
+            && rows.len() == next.lines.len()
+            && rows.iter().zip(&next.lines).all(|(row, line)| {
+                row.text == shown(line, vertical)
+                    && row.line.rest == line.rest
+                    && row.line.translation == line.translation
+                    && row.line.roman == line.roman
+            })
     }
 
     /// 換成另一種樣子：重新排版，不接著原本的動畫
@@ -309,6 +331,23 @@ impl Scene {
             return false;
         };
         *title == track.title && *artist == track.artist
+    }
+
+    /// 封面和背景要不要留著。換歌時新封面會晚一點到，先留著上一張，等到了再直接換過去，
+    /// 中間才不會暗一下
+    pub(super) fn keeps_cover(&mut self, now: f64) -> bool {
+        if self.has_cover() {
+            self.outdated = None;
+            return true;
+        }
+        self.tracker.track.is_some()
+            && self.cover.is_some()
+            && now - *self.outdated.get_or_insert(now) < COVER_WAIT
+    }
+
+    /// 折射後面的桌面。占滿螢幕時看不到後面，改折射自己的背景；靈動島有自己的底色，也不用
+    pub fn behind_glass(&self) -> bool {
+        self.settings.material == "glass" && self.settings.mode() == Mode::Window
     }
 
     /// 找歌詞和前奏的時候顯示封面；旁邊已經有了就不用
@@ -718,8 +757,8 @@ impl Scene {
         self.panel.go(panel, now, 0.2);
         let framed = unlocked && !full;
         self.corners.go(if framed { 0.7 } else { 0.0 }, now, 0.2);
-        self.backdrop
-            .go((full && self.has_cover()) as u8 as f32, now, 0.8);
+        let covered = self.keeps_cover(now);
+        self.backdrop.go((full && covered) as u8 as f32, now, 0.8);
         let color = match self.settings.color.as_str() {
             // 封面還沒到時先留著上一首的顏色
             "cover" => self.has_cover().then_some(self.accent),
@@ -728,7 +767,7 @@ impl Scene {
         for (ink, to) in self.ink.iter_mut().zip(color.into_iter().flatten()) {
             ink.go(to, now, 0.6);
         }
-        self.pictured.go(self.has_cover() as u8 as f32, now, 0.8);
+        self.pictured.go(covered as u8 as f32, now, 0.8);
         self.inset.go(if unlocked { 4.0 } else { 14.0 }, now, 0.26);
         let away = self.pointer.is_none() || self.idle(now);
         let hidden = self.view.bar_on_hover() && away && self.pressed.is_none();
@@ -967,6 +1006,18 @@ impl Scene {
             false => (1.0 - shown) * 12.0,
         };
         let bar = self.bar(now, shown, lift);
+        if arriving < 1.0 {
+            // 換樣子的途中是一般樣式，到了再慢慢變成玻璃
+            let plain = texts.iter().filter(|t| t.paint.glass).cloned();
+            let mut plain: Vec<Text> = plain.collect();
+            for t in &mut plain {
+                t.paint.glass = false;
+                t.paint.opacity *= 1.0 - arriving;
+            }
+            let glass = texts.iter_mut().filter(|t| t.paint.glass);
+            glass.for_each(|t| t.paint.opacity *= arriving);
+            texts.extend(plain);
+        }
         let ground = color_of(v);
         Picture {
             size,
@@ -1345,6 +1396,16 @@ impl Scene {
 
     pub fn view(&self) -> View {
         self.view
+    }
+}
+
+/// 一句歌詞在畫面上的文字
+fn shown(line: &lyrics::Line, vertical: bool) -> String {
+    match &line.words {
+        // 間奏的圓點只寫在逐字資料裡
+        Some(dots) if line.rest => dots.iter().map(|w| w.text.as_str()).collect(),
+        _ if vertical => widen(&line.text),
+        _ => line.text.clone(),
     }
 }
 

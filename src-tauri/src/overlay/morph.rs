@@ -2,7 +2,7 @@
 //! 其他的字跟著框走，舊的先離開，新的再進來。
 
 use crate::render::{
-    painter::{Art, Picture, Place, Rect, Text},
+    painter::{Art, Bar, Picture, Place, Rect, Text},
     tween::Tween,
 };
 
@@ -74,6 +74,18 @@ fn carried(text: &Text, place: &Place, px: (f32, f32), fade: f32) -> Text {
     out
 }
 
+fn moved(bar: &Bar, (x, y): (f32, f32), fade: f32) -> Bar {
+    let mut out = bar.clone();
+    let rects = out.labels.iter_mut().map(|l| &mut l.rect);
+    let rects = rects.chain(out.buttons.iter_mut().map(|b| &mut b.rect));
+    for r in rects.chain([&mut out.rect]) {
+        r.x += x;
+        r.y += y;
+    }
+    out.opacity *= fade;
+    out
+}
+
 /// k 是走了多少；measure 量文字的寬和高
 pub fn blend(
     a: &Shot,
@@ -88,8 +100,9 @@ pub fn blend(
     let (start, end) = (a.outer(scale), b.outer(scale));
     let frame = start.mix(&end, k);
     let radius = mix(a.frame().1 * from.scale / scale, b.frame().1);
-    let leave = (1.0 - k * 1.9).clamp(0.0, 1.0);
-    let enter = ((k - 0.35) / 0.65).clamp(0.0, 1.0);
+    // 舊的淡掉多少，新的就補上多少；中間都變淡的話，看起來像閃一下
+    let enter = ((k - 0.1) / 0.6).clamp(0.0, 1.0);
+    let leave = 1.0 - enter;
     // 兩邊的框一樣大時也要看得出在移動
     let still = (start.w - end.w).abs() + (start.h - end.h).abs() < 8.0;
     let drift = if still {
@@ -200,6 +213,12 @@ pub fn blend(
             snow.push(sheet);
         }
     }
+    // 工具列和角框很快淡掉，不是突然不見；新的到了才進來
+    let controls = (1.0 - k * 3.0).max(0.0);
+    let bar = from.bar.as_ref().filter(|_| controls > 0.0).map(|bar| {
+        let own = (a.at.0 as f32 / from.scale, a.at.1 as f32 / from.scale);
+        moved(bar, own, controls)
+    });
     Picture {
         size,
         scale,
@@ -214,6 +233,8 @@ pub fn blend(
         past: to.past,
         snow,
         texts,
+        bar,
+        corners: (from.corners.0 * from.opacity * controls, from.corners.1),
         ..Default::default()
     }
 }

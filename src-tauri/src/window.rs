@@ -14,9 +14,7 @@ use windows::{
     core::{w, Result, BOOL, HSTRING, PWSTR},
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Dwm::{
-            DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_CLOAKED,
-        },
+        Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_CLOAKED},
         Graphics::Gdi::{
             EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromRect,
             MonitorFromWindow, ScreenToClient, HDC, HMONITOR, MONITORINFO,
@@ -207,38 +205,25 @@ impl Window {
         (inside && seen).then_some((x, y))
     }
 
-    /// 讓畫好的動畫蓋在整個螢幕上，並把自己藏到後面。自己仍然算顯示中，焦點也還在
+    /// 把畫動畫用的視窗蓋在整個螢幕上，這時裡面還沒有東西。自己仍然算顯示中，焦點也還在
     pub fn cover_up(&self, area: Bounds) {
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let (w, h) = (area.width as i32, area.height as i32);
         let veil = HWND(self.veil as _);
         unsafe {
             let _ = SetWindowPos(veil, Some(HWND_TOPMOST), area.x, area.y, w, h, flags);
-            // 等動畫真的出現在螢幕上才藏，中間才不會閃一下
-            let _ = DwmFlush();
         }
-        self.cloak(true);
+        self.settle();
     }
 
-    /// 動畫結束，換回自己；要先畫好最後的樣子
-    pub fn reveal(&self) {
+    /// 等到目前為止的變動都真的出現在螢幕上
+    pub fn settle(&self) {
         let _ = unsafe { DwmFlush() };
-        self.cloak(false);
-        unsafe {
-            let _ = DwmFlush();
-            let _ = ShowWindow(HWND(self.veil as _), SW_HIDE);
-        }
     }
 
-    fn cloak(&self, on: bool) {
-        let value = BOOL::from(on);
-        let size = size_of::<BOOL>() as u32;
-        let done = unsafe {
-            DwmSetWindowAttribute(self.hwnd(), DWMWA_CLOAK, (&raw const value).cast(), size)
-        };
-        if let Err(e) = done {
-            eprintln!("動畫途中藏不住視窗：{e}");
-        }
+    /// 動畫結束，收起畫動畫用的視窗；裡面的東西要先換回自己這邊
+    pub fn uncover(&self) {
+        let _ = unsafe { ShowWindow(HWND(self.veil as _), SW_HIDE) };
     }
 
     /// 滑鼠在視窗裡的位置；被別的視窗擋住時不算
@@ -277,7 +262,9 @@ impl Window {
     /// 讓截圖和螢幕擷取拍不到這個視窗；折射玻璃才不會拍到自己。回傳有沒有成功
     pub fn set_hidden_from_capture(&self, on: bool) -> bool {
         let mode = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-        unsafe { SetWindowDisplayAffinity(self.hwnd(), mode).is_ok() }
+        // 畫動畫用的也要，否則動畫結束時玻璃會折射到還沒收起來的歌詞
+        let hide = |hwnd| unsafe { SetWindowDisplayAffinity(hwnd, mode).is_ok() };
+        hide(self.hwnd()) & hide(HWND(self.veil as _))
     }
 
     pub fn set_hits(&self, next: Hits) {

@@ -406,7 +406,8 @@ impl Overlay {
         let line = self.scene.line();
         self.scene.leap();
         let Some(to) = to else { return };
-        if self.screen.leave(line, to, now) {
+        let glass = self.scene.behind_glass();
+        if self.screen.leave(line, to, glass, now) {
             self.scene.leaping = true;
             self.scene.arriving = Tween::at(0.0);
         }
@@ -700,20 +701,36 @@ impl Screen {
     }
 
     /// 開始從現在的畫面變成別的樣子；做不到就回傳 false，直接換過去
-    fn leave(&mut self, line: String, to: Bounds, now: f64) -> bool {
+    /// glass：新的樣子要折射後面的畫面，先開始擷取，到的時候才不會先閃過一般樣式
+    fn leave(&mut self, line: String, to: Bounds, glass: bool, now: f64) -> bool {
         let old = self.leap.take();
         if !self.window.visible() {
+            self.reveal(old.as_ref().map(|l| &l.surface));
             return false;
         }
+        self.watch_behind(glass, now);
+        let veiled = old.is_some();
         let made = self.try_leave(old, line, to, now);
         match made {
             Ok(leap) => self.leap = leap,
             Err(e) => eprintln!("換樣子的動畫做不出來：{e}"),
         }
-        if self.leap.is_none() {
-            self.window.reveal();
+        if self.leap.is_none() && veiled {
+            self.reveal(None);
         }
         self.leap.is_some()
+    }
+
+    /// 換回自己的視窗；from 是動畫畫在哪裡，已經放掉的話是 None
+    fn reveal(&self, from: Option<&Surface>) {
+        if let Some((_, own)) = &self.parts {
+            // 等剛畫好的那張真的準備好再換
+            self.window.settle();
+            if let Err(e) = own.take_over(from.unwrap_or(own)) {
+                eprintln!("動畫結束後換不回來：{e}");
+            }
+        }
+        self.window.uncover();
     }
 
     fn try_leave(
@@ -723,7 +740,7 @@ impl Screen {
         to: Bounds,
         now: f64,
     ) -> windows::core::Result<Option<Leap>> {
-        let (Some((painter, _)), Some(own)) = (&mut self.parts, self.window.bounds()) else {
+        let (Some((painter, shown)), Some(own)) = (&mut self.parts, self.window.bounds()) else {
             return Ok(None);
         };
         // 途中又換的話，從現在看到的樣子接下去
@@ -755,7 +772,7 @@ impl Screen {
         let fresh = surface.is_none();
         let surface = match surface {
             Some(surface) => surface,
-            None => Surface::new(&painter.gpu, HWND(self.window.veil as _), size)?,
+            None => shown.beside(HWND(self.window.veil as _), size)?,
         };
         let mut leap = Leap {
             at: (at.0 - area.x, at.1 - area.y),
@@ -779,7 +796,12 @@ impl Screen {
             painter.paint(&first, &leap.surface.target()?)?;
             leap.surface.present()?;
             leap.last = Some(first);
+            // 先蓋上去再換，換好才能移動自己的視窗
             self.window.cover_up(area);
+            if let Err(e) = leap.surface.take_over(shown) {
+                self.window.uncover();
+                return Err(e);
+            }
         }
         Ok(Some(leap))
     }
@@ -851,8 +873,8 @@ impl Screen {
             self.last = None;
         }
         let done = done.and_then(|_| self.try_draw(scene, scale, now));
-        if self.leap.take().is_some() {
-            self.window.reveal();
+        if let Some(leap) = self.leap.take() {
+            self.reveal(Some(&leap.surface));
         }
         if let Err(e) = done {
             eprintln!("繪製失敗，稍後重試：{e}");
@@ -877,12 +899,7 @@ impl Screen {
             }
             self.parts = Some((painter, surface));
         }
-        let glass = self.watch_behind(
-            // 占滿螢幕時看不到後面，改折射自己的背景
-            // 靈動島有自己的底色，也不用
-            scene.settings.material == "glass" && scene.settings.mode() == Mode::Window,
-            now,
-        );
+        let glass = self.watch_behind(scene.behind_glass(), now);
         let (painter, surface) = self.parts.as_mut().unwrap();
 
         let mut changed = false;

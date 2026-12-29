@@ -335,7 +335,8 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
             ..plain(24.0)
         },
     };
-    let rect = Rect::new(26.0, 10.0, 300.0, HEAD - 14.0);
+    let left = if sharp { 33.0 } else { 26.0 };
+    let rect = Rect::new(left, 10.0, 300.0, HEAD - 14.0);
     word(
         text,
         &mut page.frame,

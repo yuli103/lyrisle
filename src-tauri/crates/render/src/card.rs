@@ -281,7 +281,7 @@ fn plate(view: &View, page: &Page, m: &Moment) -> Sheet {
     stripes(&mut marks, band, SIGNAL, 0.9);
     if view.progress.is_some() {
         let number = format!("{:02}", (m.progress * 100.0) as u32);
-        let size = 116.0;
+        let size = 84.0;
         let x = w - 18.0 - size * 0.56 * number.len() as f32;
         let at = (x, page.bar.y - size * 1.12);
         marks.push(word(number, size, at, WHITE, 0.07 * m.page));

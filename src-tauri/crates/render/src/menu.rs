@@ -174,8 +174,15 @@ fn compose(
         marks = tactical::plate(w, h);
         // 標題左邊的色塊、下面的線和斜紋
         marks.push(block(0.0, 14.0, 4.0, HEAD - PAD - 12.0, SIGNAL, 1.0));
-        marks.push(block(PAD, HEAD - 3.0, w - PAD * 2.0, 1.0, WHITE, 0.22));
-        let band = Rect::new(w - PAD - 34.0, HEAD - 5.0, 34.0, 5.0);
+        // 第一項上面本來就有線的話，不要再畫一條
+        let line = match page.rows.first() {
+            Some(row) if row.y > HEAD => HEAD + LINE / 2.0,
+            _ => {
+                marks.push(block(PAD, HEAD - 3.0, w - PAD * 2.0, 1.0, WHITE, 0.22));
+                HEAD - 3.0
+            }
+        };
+        let band = Rect::new(w - PAD - 46.0, line - 2.0, 34.0, 5.0);
         stripes(&mut marks, band, WHITE, 0.55);
     }
     if let Some(row) = page.rows.first() {

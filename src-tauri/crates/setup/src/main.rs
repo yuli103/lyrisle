@@ -183,9 +183,9 @@ fn done() -> View {
     View {
         title: tr(["裝好了", "All set", "インストール完了"]).into(),
         ..hero(tr([
-            "在 Spotify 播放一首歌就會出現歌詞，其他設定在系統匣",
-            "Play a song on Spotify to see its lyrics. Settings are in the tray",
-            "Spotify で曲を再生すると歌詞が出ます。設定は通知領域から",
+            "用 Spotify 或 YouTube Music 播歌就會出現歌詞，其他設定在系統匣",
+            "Play a song on Spotify or YouTube Music to see its lyrics. Settings are in the tray",
+            "Spotify か YouTube Music で曲を再生すると歌詞が出ます。設定は通知領域から",
         ]))
     }
 }

@@ -1,7 +1,7 @@
 [package]
 name = "lyrisle"
-version = "2.0.0"
-description = "桌面懸浮的 Spotify 同步歌詞"
+version = "2.0.1"
+description = "桌面懸浮的同步歌詞，支援 Spotify 和 YouTube Music"
 edition = "2021"
 license = "GPL-3.0-only"
 rust-version = "1.92"

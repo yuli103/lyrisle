@@ -8,11 +8,11 @@
 
 **讓歌詞浮在桌面上，唱到哪裡，亮到哪裡。**
 
-為 Windows 上的 Spotify 打造的同步歌詞。打開就能用，不必登入，也不收集使用資料。
+為 Windows 上的 Spotify 和 YouTube Music 打造的同步歌詞。打開就能用，不必登入，也不收集使用資料。
 
 [**下載 Windows 版**](https://github.com/yuli103/lyrisle/releases/latest)
 
-免費・Windows 10 1809 以上・需要 Spotify 桌面版
+免費・Windows 10 1809 以上・支援 Spotify 桌面版，以及 Chrome 或 Edge 裡的 YouTube Music
 
 </div>
 
@@ -56,7 +56,7 @@
 
 1. 到 [Releases](https://github.com/yuli103/lyrisle/releases/latest) 下載 `lyrisle_版本_x64-setup.exe`。
 2. 執行安裝檔，選好語言後按「安裝」，裝好會自動開啟。
-3. 用 Spotify 桌面版播歌，歌詞就會出現。
+3. 用 Spotify 桌面版，或在 Chrome、Edge 的 YouTube Music 播歌，歌詞就會出現。
 
 安裝檔沒有購買程式碼簽章憑證，Windows 可能會警告，按「其他資訊」→「仍要執行」。之後有新版本時，程式會詢問要不要更新。
 
@@ -80,6 +80,10 @@
 **歌詞不對，或找不到歌詞？**
 
 按「換歌詞」換下一份，程式會記住每首歌的選擇。歌詞來自公開的歌詞庫，有些歌沒有收錄。
+
+**YouTube Music 沒有出現歌詞？**
+
+YouTube Music 是新加入的支援。瀏覽器不會說明是哪個網站在播，所以程式把正方形封面當成歌曲，橫的當成一般影片，部分「音樂影片」因此會被略過。可以改播歌曲版本。
 
 **玩遊戲時看不到歌詞？**
 
@@ -115,4 +119,4 @@ Copyright (C) 2026 yuli103。原始碼以 [GNU GPL 3.0](LICENSE) 公開：可以
 - 圖示來自 [Lucide](https://lucide.dev)（ISC 授權）。
 - 內嵌字型來自 [Fontsource](https://fontsource.org)，都採用 SIL Open Font License 1.1，授權全文見 [FONTS.md](FONTS.md)。
 
-這不是 Spotify 的官方程式，與 Spotify 沒有關係。
+這不是 Spotify 或 YouTube 的官方程式，與 Spotify 和 Google 沒有關係。

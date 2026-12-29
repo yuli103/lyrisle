@@ -10,6 +10,7 @@ mod tactical;
 mod tests;
 
 use crate::{
+    artwork,
     media::Cover,
     net,
     render::{
@@ -61,6 +62,8 @@ const PAUSE: Duration = Duration::from_millis(7);
 pub enum Event {
     Media(Option<Snapshot>),
     Cover(Cover),
+    /// 這張小封面的清晰版本
+    Sharp(Vec<u8>, Cover),
     Settings(Settings),
     NextVersion,
     Reload,
@@ -150,6 +153,8 @@ struct Overlay {
     others: Others,
     /// 正在避免螢幕自動關閉
     awake: bool,
+    /// 找到過的清晰封面
+    sharp: artwork::Found,
     screen: Screen,
 }
 
@@ -254,6 +259,7 @@ impl Overlay {
             greeting: setup.greeting,
             others: Others::default(),
             awake: false,
+            sharp: Default::default(),
             app: setup.app,
             window: setup.window,
             sender: setup.sender,
@@ -310,13 +316,24 @@ impl Overlay {
         match event {
             Event::Media(snapshot) if self.demo.is_none() => self.follow(snapshot.as_ref()),
             Event::Media(_) => {}
-            Event::Cover(cover) => {
-                // 同一張專輯的下一首，封面沒變就不用換
-                if self.screen.art.as_ref() != Some(&cover.image) {
-                    self.screen.set_art(cover.image);
-                    self.scene.turned = Tween::at(1.0);
+            Event::Cover(cover) => match self.sharp.get(&cover.image) {
+                Some(image) => {
+                    let image = image.clone();
+                    self.show_cover(Cover { image, ..cover });
                 }
-                self.scene.cover = Some((cover.title, cover.artist));
+                None => {
+                    if artwork::is_small(&cover.image) {
+                        self.sharpen(cover.clone());
+                    }
+                    self.show_cover(cover);
+                }
+            },
+            Event::Sharp(small, cover) => {
+                self.sharp.add(small.clone(), cover.image.clone());
+                // 找到時可能已經換歌了
+                if self.screen.art.as_ref() == Some(&small) {
+                    self.show_cover(cover);
+                }
             }
             Event::Settings(settings) => {
                 let old = std::mem::replace(&mut self.scene.settings, settings);
@@ -434,6 +451,38 @@ impl Overlay {
         if let Err(e) = self.window.put(to) {
             eprintln!("視窗移動失敗：{e}");
         }
+    }
+
+    // ---------- 封面 ----------
+
+    fn show_cover(&mut self, cover: Cover) {
+        // 同一張專輯的下一首，封面沒變就不用換
+        if self.screen.art.as_ref() != Some(&cover.image) {
+            self.screen.set_art(cover.image);
+            self.scene.turned = Tween::at(1.0);
+        }
+        self.scene.cover = Some((cover.title, cover.artist));
+    }
+
+    /// 先顯示小的，找到清晰的再換上
+    fn sharpen(&self, cover: Cover) {
+        let sender = self.sender.clone();
+        let client = self.app.state::<App>().http.clone();
+        async_runtime::spawn(async move {
+            let Cover {
+                title,
+                artist,
+                image: small,
+            } = cover;
+            if let Some(image) = artwork::find(&client, &title, &artist, &small).await {
+                let cover = Cover {
+                    title,
+                    artist,
+                    image,
+                };
+                let _ = sender.send(Event::Sharp(small, cover));
+            }
+        });
     }
 
     // ---------- 歌詞 ----------

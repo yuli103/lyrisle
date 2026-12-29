@@ -48,7 +48,8 @@ Code comments are in Traditional Chinese. Text that users see is written in Trad
 | `README*.md`, `CHANGELOG*.md` | Product guide and release notes in English, Traditional Chinese and Japanese. Update all three when a feature changes |
 | `images/` | Images for the product guide, drawn by `cargo test --lib showcase` and the preview tests |
 | `src-tauri/src/lib.rs` | Startup, shortcuts, settings and shared commands |
-| `src-tauri/src/net.rs` | Downloads lyrics. Only connects to LRCLIB and AMLL TTML DB |
+| `src-tauri/src/artwork.rs` | Finds a larger copy of the small covers that browsers provide |
+| `src-tauri/src/net.rs` | Downloads lyrics and covers. Only connects to LRCLIB, AMLL TTML DB and the iTunes catalog |
 
 ## How lyrics are chosen
 

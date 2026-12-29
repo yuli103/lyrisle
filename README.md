@@ -103,6 +103,7 @@ There is no sign-in, and no usage data is collected. The app only connects to:
 
 - [LRCLIB](https://lrclib.net), to look up lyrics by title, artist, album and duration
 - [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db), to download word-by-word lyrics
+- Apple's public music catalog (iTunes Search), to find a sharp cover by title and artist when a song plays in a browser
 - GitHub, to check for and download updates
 
 Settings are stored in `%APPDATA%\dev.yl.lyrics-teleprompter`.

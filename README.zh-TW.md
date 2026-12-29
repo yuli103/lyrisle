@@ -103,6 +103,7 @@ YouTube Music 是新加入的支援。瀏覽器不會說明是哪個網站在播
 
 - [LRCLIB](https://lrclib.net)：用歌名、歌手、專輯和長度查歌詞
 - [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db)：下載逐字歌詞
+- Apple 的公開音樂目錄（iTunes Search）：在瀏覽器播歌時，用歌名和歌手找清晰的封面
 - GitHub：檢查和下載更新
 
 設定存在 `%APPDATA%\dev.yl.lyrics-teleprompter`。

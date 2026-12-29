@@ -46,7 +46,8 @@ cd src-tauri && cargo test --workspace
 | `README*.md`、`CHANGELOG*.md` | 說明和更新紀錄，有繁體中文、English、日本語三種，改功能時三份要一起改 |
 | `images/` | 說明頁的圖，由 `cargo test --lib showcase` 和各個預覽測試畫出 |
 | `src-tauri/src/lib.rs` | 啟動、快捷鍵、設定、共用的指令 |
-| `src-tauri/src/net.rs` | 下載歌詞，只允許連到 LRCLIB 和 AMLL TTML DB |
+| `src-tauri/src/artwork.rs` | 替瀏覽器給的小封面找清晰的大圖 |
+| `src-tauri/src/net.rs` | 下載歌詞和封面，只允許連到 LRCLIB、AMLL TTML DB 和 iTunes 目錄 |
 
 ## 找歌詞的順序
 

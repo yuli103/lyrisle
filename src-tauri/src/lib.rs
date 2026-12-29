@@ -1,6 +1,7 @@
 //! 詞島：視窗、系統匣、快捷鍵、設定與播放狀態。
 //! 畫面在 overlay/ 與 render/，歌詞的搜尋與比對在 crates/lyrics。
 
+mod artwork;
 mod autostart;
 mod drag;
 mod finder;

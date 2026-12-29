@@ -99,10 +99,11 @@ Lyrisle の 1.7.0 までの名前です。1.2.3 以降には更新が届き、�
 
 ## プライバシー
 
-ログインは不要で、利用データも収集しません。接続先は次の 3 つだけです。
+ログインは不要で、利用データも収集しません。接続先は次の 4 つだけです。
 
 - [LRCLIB](https://lrclib.net)：曲名、アーティスト、アルバム、長さで歌詞を検索
 - [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db)：単語ごとの歌詞をダウンロード
+- Apple の公開音楽カタログ（iTunes Search）：ブラウザーで曲を再生したとき、曲名とアーティストで鮮明なジャケットを検索
 - GitHub：更新の確認とダウンロード
 
 設定は `%APPDATA%\dev.yl.lyrics-teleprompter` に保存されます。

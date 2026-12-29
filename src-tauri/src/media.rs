@@ -398,6 +398,26 @@ fn unix_millis(universal_time: i64) -> f64 {
     }
 }
 
+/// 測試用：瀏覽器裡現在播的音樂的封面
+#[cfg(test)]
+pub fn covers_now() -> Vec<(Cover, bool)> {
+    platform::prepare();
+    let mut source = platform::Source::default();
+    let mut covers = Vec::new();
+    for now in source.read().unwrap() {
+        if now.app == App::Spotify {
+            continue;
+        }
+        if let Some(image) = source.cover(&now.id) {
+            let mut player = Player::new(now);
+            player.saw(image.clone(), platform::shape(&image));
+            let music = player.is_music();
+            covers.extend(player.cover.map(|cover| (cover, music)));
+        }
+    }
+    covers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

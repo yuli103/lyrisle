@@ -1,6 +1,5 @@
 name: Lyrics are wrong or missing / 歌詞不對或找不到
 description: One song shows the wrong lyrics, the wrong timing, or nothing / 某一首歌的歌詞不對、時間不對，或找不到
-labels: ["lyrics"]
 body:
   - type: markdown
     attributes:

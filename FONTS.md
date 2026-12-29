@@ -1,4 +1,4 @@
-# 內嵌字型的授權
+# Bundled font licenses
 
 ## shippori-mincho
 

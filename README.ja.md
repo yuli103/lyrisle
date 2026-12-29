@@ -1,4 +1,4 @@
-[繁體中文](README.md) | [English](README.en.md) | **日本語**
+[English](README.md) | [繁體中文](README.zh-TW.md) | **日本語**
 
 <div align="center">
 
@@ -16,7 +16,7 @@ Windows 版 Spotify のための同期歌詞アプリです。開くだけで使
 
 </div>
 
-<img src="images/fullscreen.png" alt="全画面の歌詞。左にジャケット、右に順に光る歌詞" width="100%">
+<img src="images/night-fullscreen.png" alt="全画面の歌詞。左にジャケット、右に順に光る歌詞" width="100%">
 
 ## 一文字ずつ光る、縦書きと横書き
 
@@ -24,7 +24,7 @@ Windows 版 Spotify のための同期歌詞アプリです。開くだけで使
 
 | 横書き | 縦書き |
 |:---:|:---:|
-| <img src="images/horizontal.png" alt="横書き" width="560"> | <img src="images/vertical.png" alt="縦書き" width="210"> |
+| <img src="images/night-horizontal.png" alt="横書き" width="560"> | <img src="images/night-vertical.png" alt="縦書き" width="210"> |
 
 ## アイランド表示で、今の一行だけ
 
@@ -32,7 +32,7 @@ Windows 版 Spotify のための同期歌詞アプリです。開くだけで使
 
 | ふだん | マウスを乗せたとき |
 |:---:|:---:|
-| <img src="images/island-rest.png" alt="ふだん" width="400"> | <img src="images/island-open.png" alt="マウスを乗せたとき" width="400"> |
+| <img src="images/night-island-rest.png" alt="ふだん" width="400"> | <img src="images/night-island-open.png" alt="マウスを乗せたとき" width="400"> |
 
 ## 作業のじゃまをしません
 
@@ -109,7 +109,7 @@ Lyrisle の 1.7.0 までの名前です。1.2.3 以降には更新が届き、�
 
 ## ライセンスと注意事項
 
-ここではインストーラーと自動更新を配布しています。ソースコードは含まれていません。
+Copyright (C) 2026 yuli103。ソースコードは [GNU GPL 3.0](LICENSE) で公開しています。自由に使用、改変、再配布できますが、改変版を配布するときは同じライセンスでソースコードを公開する必要があります。開発方法は [CONTRIBUTING.md](CONTRIBUTING.md)（英語）、第三者のライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご覧ください。
 
 - 歌詞は LRCLIB と AMLL TTML DB から取得しています。著作権はそれぞれの権利者に帰属します。
 - アイコンは [Lucide](https://lucide.dev)（ISC ライセンス）のものです。

@@ -1,0 +1,865 @@
+//! 視窗裡每個東西的位置。單位是縮放前的 px，只看視窗大小與狀態，不碰繪製。
+
+use crate::render::{lang::tr, painter::Rect};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View {
+    pub w: f32,
+    pub h: f32,
+    /// 直式版面
+    pub vertical: bool,
+    pub unlocked: bool,
+    /// 占滿螢幕
+    pub full: bool,
+    /// 固定在螢幕正上方
+    pub island: bool,
+    /// 想在旁邊一直放著封面
+    pub side: bool,
+}
+
+/// 工具列上的按鈕，依出現的順序
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    Smaller,
+    Bigger,
+    Later,
+    Earlier,
+    Font,
+    Next,
+    Lock,
+    Fullscreen,
+    Exit,
+    Settings,
+    Island,
+    Undock,
+    /// 收放旁邊的封面
+    Fold {
+        open: bool,
+        above: bool,
+    },
+}
+
+impl Tool {
+    pub fn command(self) -> &'static str {
+        match self {
+            Tool::Smaller => "smaller",
+            Tool::Bigger => "bigger",
+            Tool::Later => "later",
+            Tool::Earlier => "earlier",
+            Tool::Font => "nextFont",
+            Tool::Next => "nextVersion",
+            Tool::Lock => "lock",
+            Tool::Fullscreen => "fullscreen",
+            Tool::Exit => "exitFullscreen",
+            Tool::Settings => "settings",
+            Tool::Island | Tool::Undock => "island",
+            Tool::Fold { .. } => "foldCover",
+        }
+    }
+
+    /// 按住會連續調整
+    pub fn repeats(self) -> bool {
+        matches!(
+            self,
+            Tool::Smaller | Tool::Bigger | Tool::Later | Tool::Earlier
+        )
+    }
+
+    pub fn tip(self) -> &'static str {
+        match self {
+            Tool::Smaller => tr(["字縮小，按住可連續調整（Ctrl+Alt+-）", "Smaller text. Hold to keep going (Ctrl+Alt+-)", "文字を小さく。押し続けると連続で変わります（Ctrl+Alt+-）"]),
+            Tool::Bigger => tr(["字放大，按住可連續調整（Ctrl+Alt+=）", "Larger text. Hold to keep going (Ctrl+Alt+=)", "文字を大きく。押し続けると連続で変わります（Ctrl+Alt+=）"]),
+            Tool::Later => tr(["歌詞延後，按住可連續調整（Ctrl+Alt+,）", "Lyrics later. Hold to keep going (Ctrl+Alt+,)", "歌詞を遅く。押し続けると連続で変わります（Ctrl+Alt+,）"]),
+            Tool::Earlier => tr(["歌詞提前，按住可連續調整（Ctrl+Alt+.）", "Lyrics earlier. Hold to keep going (Ctrl+Alt+.)", "歌詞を早く。押し続けると連続で変わります（Ctrl+Alt+.）"]),
+            Tool::Font => tr(["換字體", "Change font", "フォントを変更"]),
+            Tool::Next => tr(["換歌詞：歌詞不對時換成下一份，會記住你選的", "Change lyrics: try the next match if these are wrong. Your choice is remembered", "歌詞を変更：違うときは次の候補に替えます。選んだものは記憶します"]),
+            Tool::Lock => tr(["鎖定後滑鼠會穿透，按住右鍵仍可拖動；按 Ctrl+Alt+L 解鎖", "Lock: clicks pass through, and you can still drag with the right button. Ctrl+Alt+L unlocks", "ロック中はクリックが後ろに届きます。右ボタンでドラッグは可能。解除は Ctrl+Alt+L"]),
+            Tool::Fullscreen => tr(["全螢幕（Ctrl+Alt+F），也可以在歌詞上連按兩下", "Full screen (Ctrl+Alt+F), or double-click the lyrics", "全画面（Ctrl+Alt+F）。歌詞をダブルクリックしても切り替わります"]),
+            Tool::Exit => tr(["離開全螢幕（Esc）", "Leave full screen (Esc)", "全画面を終了（Esc）"]),
+            Tool::Settings => tr(["設定", "Settings", "設定"]),
+            Tool::Island => tr(["靈動島：固定到螢幕正上方（Ctrl+Alt+I）", "Island: pin to the top of the screen (Ctrl+Alt+I)", "アイランド表示：画面の上端に固定（Ctrl+Alt+I）"]),
+            Tool::Undock => tr(["回到歌詞視窗（Ctrl+Alt+I）", "Back to the lyrics window (Ctrl+Alt+I)", "歌詞ウィンドウに戻す（Ctrl+Alt+I）"]),
+            Tool::Fold { open: true, .. } => tr(["收起封面", "Hide the cover", "ジャケットを隠す"]),
+            Tool::Fold { .. } => tr(["顯示封面", "Show the cover", "ジャケットを表示"]),
+        }
+    }
+
+    /// 圖示來自 Lucide（https://lucide.dev，ISC 授權）
+    pub fn icon(self) -> &'static str {
+        match self {
+            Tool::Smaller => {
+                r#"<path d="m14 12 4 4 4-4"/><path d="M18 16V7"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/>"#
+            }
+            Tool::Bigger => {
+                r#"<path d="m14 11 4-4 4 4"/><path d="M18 16V7"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/>"#
+            }
+            Tool::Later => r#"<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>"#,
+            Tool::Earlier => r#"<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>"#,
+            Tool::Font => {
+                r#"<path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/>"#
+            }
+            Tool::Next => {
+                r#"<path d="M16 5H3"/><path d="M11 12H3"/><path d="M11 19H3"/><path d="M21 16V5"/><circle cx="18" cy="16" r="3"/>"#
+            }
+            Tool::Lock => {
+                r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#
+            }
+            Tool::Fullscreen => {
+                r#"<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>"#
+            }
+            Tool::Exit => {
+                r#"<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>"#
+            }
+            Tool::Settings => {
+                r#"<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>"#
+            }
+            Tool::Island => {
+                r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>"#
+            }
+            Tool::Undock => {
+                r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/>"#
+            }
+            Tool::Fold { open, above } => match (open, above) {
+                (true, false) => r#"<path d="m15 18-6-6 6-6"/>"#,
+                (false, false) => r#"<path d="m9 18 6-6-6-6"/>"#,
+                (true, true) => r#"<path d="m18 15-6-6-6 6"/>"#,
+                (false, true) => r#"<path d="m6 9 6 6 6-6"/>"#,
+            },
+        }
+    }
+}
+
+/// 工具列上會變的文字
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Values {
+    pub size: String,
+    pub lead: String,
+    pub font: String,
+    pub version: String,
+    /// 占滿螢幕又沒有封面時，歌名寫在工具列
+    pub song: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Toolbar {
+    pub rect: Rect,
+    pub buttons: Vec<(Tool, Rect, String)>,
+    pub values: Vec<(String, Rect)>,
+    /// 歌名的位置，也可以抓著拖曳；放不下就沒有
+    pub song: Option<Rect>,
+}
+
+impl Toolbar {
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        let buttons = self.buttons.iter_mut().map(|b| &mut b.1);
+        let values = self.values.iter_mut().map(|v| &mut v.1);
+        for r in buttons
+            .chain(values)
+            .chain(&mut self.song)
+            .chain([&mut self.rect])
+        {
+            r.x += dx;
+            r.y += dy;
+        }
+    }
+
+    /// 從 from 變成現在的樣子，走了 k。同一個按鈕滑過去，新的從小變大
+    pub fn between(&self, from: &Self, k: f32) -> Self {
+        if k >= 1.0 {
+            return self.clone();
+        }
+        let mut out = self.clone();
+        for (tool, rect, _) in &mut out.buttons {
+            let old = from
+                .buttons
+                .iter()
+                .find(|b| std::mem::discriminant(&b.0) == std::mem::discriminant(tool));
+            *rect = match old {
+                Some(old) => old.1.mix(rect, k),
+                None => rect.zoom(0.5 + 0.5 * k),
+            };
+        }
+        for (i, (_, rect)) in out.values.iter_mut().enumerate() {
+            if let Some(old) = from.values.get(i) {
+                *rect = old.1.mix(rect, k);
+            }
+        }
+        if let (Some(rect), Some(old)) = (&mut out.song, from.song) {
+            *rect = old.mix(rect, k);
+        }
+        out.rect = from.rect.mix(&out.rect, k);
+        out
+    }
+
+    /// 按鈕和寬度一樣，只差在位置
+    pub fn like(&self, other: &Self) -> bool {
+        let sizes = |t: &Self| {
+            let buttons = t.buttons.iter().map(|b| (b.0, b.1.w));
+            buttons.collect::<Vec<_>>()
+        };
+        sizes(self) == sizes(other) && (self.rect.w - other.rect.w).abs() < 0.5
+    }
+}
+
+pub struct Credit {
+    pub art: f32,
+    pub gap: f32,
+    pub size: f32,
+    /// 歌名在封面下方
+    pub below: bool,
+    /// 放得下歌名
+    pub title: bool,
+}
+
+/// 小視窗的封面和歌詞之間，收放按鈕放在這裡
+const GAP: f32 = 28.0;
+/// 浮動的工具列：圓角、離螢幕下緣多遠
+pub const ROUND: f32 = 18.0;
+const FLOAT: f32 = 22.0;
+
+impl View {
+    /// 只剩一兩行高，或直式的小視窗：滑鼠移上去才出現工具列
+    pub fn bar_on_hover(&self) -> bool {
+        if self.full || self.island {
+            true
+        } else if self.vertical {
+            self.small()
+        } else {
+            self.h <= 100.0
+        }
+    }
+
+    /// 封面放在歌詞的上方，而不是左邊
+    pub fn above(&self) -> bool {
+        self.w <= self.h
+    }
+
+    /// 封面展開時的範圍，不管現在有沒有展開；放不下時是 None
+    pub fn panel(&self) -> Option<Rect> {
+        let (w, h) = (self.w, self.h);
+        if self.island {
+            return None;
+        }
+        if self.full {
+            return Some(match self.above() {
+                true => Rect::new(w * 0.06, h * 0.05, w * 0.88, h * 0.36),
+                false => Rect::new(w * 0.05, h * 0.08, w * 0.33, h * 0.84),
+            });
+        }
+        let room = self.room();
+        // 直式的工具列疊在歌詞上，封面要讓開
+        let bar = if self.vertical && self.unlocked && !self.small() {
+            76.0 + if self.tight() { 24.0 } else { 0.0 } // 窄的時候工具列會換行
+        } else {
+            0.0
+        };
+        let high = room.h - bar;
+        // 歌詞優先，剩下的空間太小就不放
+        if self.above() {
+            let size = (high * 0.24).clamp(56.0, 120.0);
+            (high - size - GAP >= 160.0).then(|| Rect::new(room.x, room.y, room.w, size))
+        } else {
+            let size = high.min(w * 0.33);
+            let least = if self.vertical { 120.0 } else { 200.0 };
+            (size >= 32.0 && room.w - size - GAP >= least)
+                .then(|| Rect::new(room.x, room.y, size, high))
+        }
+    }
+
+    /// 封面目前占的範圍；沒有展開時是 None
+    pub fn side_panel(&self) -> Option<Rect> {
+        self.panel().filter(|_| self.side)
+    }
+
+    /// 占滿螢幕時，字和封面要跟著螢幕變大
+    pub fn grow(&self) -> f32 {
+        if self.full {
+            (self.w.min(self.h) / 480.0).max(1.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// 占滿螢幕時的字級
+    pub fn full_size(&self) -> f32 {
+        self.w.min(self.h) * 0.05
+    }
+
+    fn small(&self) -> bool {
+        self.w <= 240.0 || self.h <= 300.0
+    }
+
+    fn tight(&self) -> bool {
+        !self.island && (self.w <= 480.0 || self.h <= 100.0)
+    }
+
+    pub fn radius(&self) -> f32 {
+        if self.full {
+            0.0
+        } else if self.vertical {
+            4.0
+        } else {
+            14.0
+        }
+    }
+
+    /// 歌詞在邊緣淡出的寬度
+    pub fn edge(&self) -> f32 {
+        if self.full {
+            self.w.min(self.h) * 0.08
+        } else if !self.vertical && self.h <= 100.0 {
+            6.0
+        } else if self.small() {
+            12.0
+        } else {
+            40.0
+        }
+    }
+
+    fn inset(&self, top: f32, side: f32, bottom: f32) -> Rect {
+        let (w, h) = (self.w - side * 2.0, self.h - top - bottom);
+        Rect::new(side, top, w.max(1.0), h.max(1.0))
+    }
+
+    /// 歌詞的範圍，讓開封面
+    pub fn stage(&self) -> Rect {
+        let mut room = self.room();
+        if let Some(panel) = self.side_panel() {
+            let gap = if self.full { self.w * 0.06 } else { GAP };
+            if self.above() {
+                let top = panel.y + panel.h + gap;
+                (room.h, room.y) = (room.y + room.h - top, top);
+            } else {
+                let left = panel.x + panel.w + gap;
+                (room.w, room.x) = (room.x + room.w - left, left);
+            }
+        }
+        room
+    }
+
+    /// 沒有封面時歌詞的範圍
+    fn room(&self) -> Rect {
+        if self.full {
+            return self.inset(self.h * 0.08, self.w * 0.06, self.h * 0.08);
+        }
+        if self.vertical {
+            return if self.small() {
+                self.inset(10.0, 8.0, 10.0)
+            } else {
+                self.inset(26.0, 18.0, 20.0)
+            };
+        }
+        let (edge, side) = if self.h <= 100.0 {
+            (4.0, 12.0)
+        } else if self.w <= 480.0 {
+            (8.0, 12.0)
+        } else {
+            (12.0, 24.0)
+        };
+        // 解鎖時讓出工具列的位置
+        let bar = match (self.unlocked && !self.bar_on_hover(), self.tight()) {
+            (false, _) => edge,
+            (true, true) => 38.0,
+            (true, false) => 50.0,
+        };
+        self.inset(edge, side, bar)
+    }
+
+    pub fn cover(&self) -> Rect {
+        if self.vertical && self.unlocked && !self.small() && !self.full {
+            self.inset(26.0, 18.0, 96.0)
+        } else {
+            self.stage()
+        }
+    }
+
+    /// 提示文字要避開工具列
+    pub fn status(&self) -> Rect {
+        let mut r = self.stage();
+        if self.vertical && self.unlocked && !self.small() && !self.full {
+            r.h = (r.h - 70.0).max(1.0);
+        }
+        r
+    }
+
+    /// 封面邊長、和歌名的間隔、歌名字級；寬扁時歌名在旁邊，接近方形或直長時在下方
+    pub fn credit(&self, panel: Option<Rect>) -> Credit {
+        let (c, grow) = (panel.unwrap_or(self.cover()), self.grow());
+        let gap = (c.h * 0.05).clamp(8.0, 22.0 * grow);
+        if panel.is_some() {
+            let below = self.full || !self.above();
+            // 小視窗太矮時只放封面
+            let title = self.full || self.above() || c.h >= 150.0;
+            let art = match (below, title) {
+                (true, true) => c.w.min(c.h * 0.66),
+                _ => c.w.min(c.h),
+            };
+            let size = match (self.full, below) {
+                (true, _) => (c.w.min(c.h) * 0.055).clamp(11.0, 24.0 * grow),
+                (_, true) => (c.w * 0.09).clamp(11.0, 16.0),
+                _ => (c.h * 0.17).clamp(11.0, 17.0),
+            };
+            return Credit {
+                art,
+                gap: if below { gap } else { 14.0 },
+                size,
+                below,
+                title,
+            };
+        }
+        if self.w / self.h <= 1.6 && self.h >= 150.0 {
+            Credit {
+                art: (c.h * 0.6).min(c.w * 0.78).min(240.0 * grow),
+                gap,
+                size: (c.w * 0.08).min(c.h * 0.09).clamp(11.0, 24.0 * grow),
+                below: true,
+                title: true,
+            }
+        } else {
+            Credit {
+                art: (c.h * 0.86).min(c.w * 0.34).min(220.0 * grow),
+                gap,
+                size: (c.h * 0.13).clamp(11.0, 26.0 * grow),
+                below: false,
+                title: true,
+            }
+        }
+    }
+
+    pub fn shows_artist(&self) -> bool {
+        self.w > 320.0
+    }
+
+    /// 縮小時先收歌名和按鈕大小，再收數字
+    pub fn toolbar(&self, values: &Values, measure: &dyn Fn(&str) -> f32) -> Toolbar {
+        // 占滿螢幕時夠寬，直式也用橫的工具列
+        let (w, v) = (self.w, self.vertical && !self.full);
+        // 占滿螢幕和靈動島的工具列是一條和按鈕一樣寬的小條
+        let float = self.full || self.island;
+        let button = if self.tight() { 28.0 } else { 36.0 };
+        let show_values = w > if v { 320.0 } else { 360.0 };
+        let icon = button * 0.52;
+        let labelled = |text: &str| match text {
+            "" => button,
+            text => (icon + 6.0 + measure(text).ceil() + 17.0).max(button),
+        };
+        let font = if w > 560.0 { values.font.as_str() } else { "" };
+        let version = if w > 360.0 {
+            values.version.as_str()
+        } else {
+            ""
+        };
+
+        enum Part<'a> {
+            Button(Tool, f32, &'a str),
+            Value(&'a str, f32),
+        }
+        let pair = |a, value: &'static str, b| (a, value, b);
+        let group = |(a, kind, b): (Tool, &str, Tool)| {
+            let (text, least) = match kind {
+                "size" => (&values.size, 26.0),
+                _ => (&values.lead, 56.0),
+            };
+            let mut parts = vec![Part::Button(a, button, "")];
+            if show_values {
+                parts.push(Part::Value(text, (measure(text).ceil() + 6.0).max(least)));
+            }
+            parts.push(Part::Button(b, button, ""));
+            parts
+        };
+        let mut groups = Vec::new();
+        if !self.island {
+            groups.push(group(pair(Tool::Smaller, "size", Tool::Bigger)));
+        }
+        groups.push(group(pair(Tool::Later, "lead", Tool::Earlier)));
+        if !self.island && (v || w > 245.0) {
+            groups.push(vec![Part::Button(Tool::Font, labelled(font), font)]);
+        }
+        groups.push(vec![Part::Button(Tool::Next, labelled(version), version)]);
+        if self.full {
+            groups.push(vec![Part::Button(Tool::Exit, button, "")]);
+        } else {
+            // 橫式永遠一行，太窄時只留鎖定；快捷鍵和連按兩下仍然可以用
+            if v || w > 530.0 {
+                groups.push(vec![Part::Button(Tool::Fullscreen, button, "")]);
+            }
+            groups.push(vec![Part::Button(Tool::Lock, button, "")]);
+        }
+        if self.island {
+            groups.push(vec![Part::Button(Tool::Undock, button, "")]);
+        }
+        let width = |g: &Vec<Part>| -> f32 {
+            g.iter()
+                .map(|p| match p {
+                    Part::Button(_, w, _) | Part::Value(_, w) => *w,
+                })
+                .sum()
+        };
+
+        let gap = if v || w <= 480.0 { 4.0 } else { 10.0 };
+        let (left, right) = match (v, w) {
+            (true, _) => (12.0, 12.0),
+            (_, w) if w <= 360.0 => (6.0, 22.0),
+            (_, w) if w <= 480.0 => (10.0, 22.0),
+            _ => (16.0, 30.0),
+        };
+        let (left, right) = if float { (10.0, 10.0) } else { (left, right) };
+        let room = w - left - right;
+        // 直式放不下時換行，橫式永遠一行
+        let mut rows: Vec<(Vec<Vec<Part>>, f32)> = Vec::new();
+        for g in groups {
+            let need = width(&g);
+            match rows.last_mut() {
+                Some((row, used)) if !v || *used + gap + need <= room => {
+                    row.push(g);
+                    *used += gap + need;
+                }
+                _ => rows.push((vec![g], need)),
+            }
+        }
+
+        // 不能因此多出一排或擠掉歌名，放不下就算了；系統匣也能打開設定
+        if let Some((row, used)) = rows.last_mut() {
+            for (tool, least) in [(Tool::Settings, 620.0), (Tool::Island, 680.0)] {
+                let fits = match v {
+                    true => *used + gap + button <= room,
+                    false => w > least,
+                };
+                if !fits || self.island && tool == Tool::Island {
+                    continue;
+                }
+                let last = if self.full {
+                    1
+                } else {
+                    2 + self.island as usize
+                };
+                let at = row.len().saturating_sub(last);
+                row.insert(at, vec![Part::Button(tool, button, "")]);
+                *used += gap + button;
+            }
+        }
+
+        let mut out = Toolbar::default();
+        let (above, below) = match (v, self.tight()) {
+            _ if float => (7.0, 11.0), // 下面留給進度
+            (true, _) => (6.0, 10.0),
+            (_, true) => (5.0, 5.0),
+            _ => (7.0, 7.0),
+        };
+        let song_row = v && !self.small();
+        let lines = rows.len() as f32;
+        let height = above
+            + below
+            + lines * button
+            + (lines - 1.0) * gap
+            + if song_row { 32.0 + gap } else { 0.0 };
+        out.rect = Rect::new(0.0, self.h - height, w, height);
+        let title = match values.song.as_str() {
+            "" => 0.0,
+            song => (measure(song).ceil() + 4.0).min(w * 0.3) + 16.0,
+        };
+        if float {
+            let used = rows.first().map_or(0.0, |r| r.1);
+            let wide = left + title + used + right;
+            let y = self.h - height - if self.full { FLOAT } else { 0.0 };
+            out.rect = Rect::new((w - wide) / 2.0, y, wide, height);
+        }
+        let mut y = out.rect.y + above;
+        if song_row {
+            out.song = Some(Rect::new(left, y, room, 32.0));
+            y += 32.0 + gap;
+        }
+        for (row, used) in rows {
+            let spare = room - used;
+            let mut x = left + (spare / 2.0).max(0.0);
+            if float {
+                x = out.rect.x + left;
+                if title > 0.0 {
+                    out.song = Some(Rect::new(x + 6.0, y, title - 16.0, button));
+                }
+                x += title;
+            } else if !v && w > 480.0 {
+                out.song = Some(Rect::new(left, y, (spare - gap).max(0.0), button));
+                x = left + spare.max(0.0);
+            }
+            for g in row {
+                for part in g {
+                    match part {
+                        Part::Button(tool, w, text) => {
+                            let r = Rect::new(x, y, w, button);
+                            out.buttons.push((tool, r, text.to_string()));
+                            x += w;
+                        }
+                        Part::Value(text, w) => {
+                            out.values
+                                .push((text.to_string(), Rect::new(x, y, w, button)));
+                            x += w;
+                        }
+                    }
+                }
+                x += gap;
+            }
+            y += button + gap;
+        }
+        if let Some(rect) = self.fold_button() {
+            let (open, above) = (self.side, self.above());
+            out.buttons
+                .push((Tool::Fold { open, above }, rect, String::new()));
+        }
+        out
+    }
+
+    /// 收放封面的按鈕，放在封面和歌詞之間；收起時靠在邊緣
+    fn fold_button(&self) -> Option<Rect> {
+        let panel = self.panel()?;
+        let above = self.above();
+        let (thick, long, edge) = if self.full {
+            (36.0, 72.0, 8.0)
+        } else {
+            (16.0, 40.0, 1.0)
+        };
+        let room = self.room();
+        // 小視窗的邊緣太窄時會蓋到歌詞，只能從設定收放
+        let margin = if above { room.y } else { room.x };
+        if !self.unlocked || self.bar_on_hover() && !self.full || margin < edge + thick {
+            return None;
+        }
+        let near = |start: f32, length: f32| match (self.side, self.full) {
+            (false, _) => edge,
+            (true, true) => start + length + self.w * 0.025,
+            (true, false) => start + length + (GAP - thick) / 2.0,
+        };
+        Some(if above {
+            let y = near(panel.y, panel.h).min(self.stage().y - thick);
+            Rect::new((self.w - long) / 2.0, y, long, thick)
+        } else {
+            let y = panel.y + (panel.h - long) / 2.0;
+            Rect::new(near(panel.x, panel.w), y, thick, long)
+        })
+    }
+
+    /// 雪人的中心和高度，站在歌詞比較少的角落；太矮就不放
+    pub fn snowman(&self) -> Option<(f32, f32)> {
+        let (w, h) = (self.w, self.h);
+        let size = match self.full {
+            true => w.min(h) * 0.23,
+            false => (h * 0.38).min(w * 0.3).min(110.0),
+        };
+        if h < 110.0 || size < 34.0 {
+            return None;
+        }
+        let x = match (self.vertical, self.full) {
+            // 直式的歌詞從右邊開始，左邊比較空
+            (true, true) if self.side && !self.above() => w * 0.41,
+            (true, _) => (w * 0.1).max(size * 0.5),
+            (false, _) => (w * 0.92).min(w - size * 0.55),
+        };
+        Some((x, size))
+    }
+
+    pub fn grip(&self) -> Rect {
+        if self.full || self.island {
+            return Rect::default();
+        }
+        Rect::new(self.w - 26.0, self.h - 26.0, 26.0, 26.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn values() -> Values {
+        Values {
+            size: "96".into(),
+            lead: "提前 10.0s".into(),
+            font: "黑體".into(),
+            version: "8/8".into(),
+            song: String::new(),
+        }
+    }
+    fn measure(s: &str) -> f32 {
+        s.chars()
+            .map(|c| if c.is_ascii() { 7.5 } else { 13.0 })
+            .sum()
+    }
+
+    #[test]
+    fn buttons_never_overlap_or_leave_the_window_at_any_size() {
+        for vertical in [false, true] {
+            let (least_w, least_h) = if vertical { (96, 160) } else { (210, 44) };
+            for w in least_w..1200 {
+                let view = View {
+                    w: w as f32,
+                    h: least_h as f32 + 200.0,
+                    vertical,
+                    unlocked: true,
+                    ..Default::default()
+                };
+                let bar = view.toolbar(&values(), &measure);
+                let lock = bar.buttons.iter().find(|b| b.0 == Tool::Lock);
+                assert!(lock.is_some(), "鎖定按鈕一定要在");
+                for (i, (tool, r, _)) in bar.buttons.iter().enumerate() {
+                    assert!(
+                        r.x >= 0.0 && r.x + r.w <= view.w && r.y + r.h <= view.h,
+                        "{w} {tool:?} {r:?}"
+                    );
+                    for (other, o, _) in &bar.buttons[..i] {
+                        let apart = o.x + o.w <= r.x + 0.01
+                            || r.x + r.w <= o.x + 0.01
+                            || o.y + o.h <= r.y
+                            || r.y + r.h <= o.y;
+                        assert!(apart, "{w} {tool:?} {other:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn apart(a: &Rect, b: &Rect) -> bool {
+        a.x + a.w <= b.x + 0.01
+            || b.x + b.w <= a.x + 0.01
+            || a.y + a.h <= b.y + 0.01
+            || b.y + b.h <= a.y + 0.01
+    }
+
+    #[test]
+    fn a_cover_in_a_small_window_never_squeezes_out_the_lyrics() {
+        let mut shown = [0; 2];
+        for (w, h) in (96..1300)
+            .step_by(17)
+            .flat_map(|w| (44..1000).step_by(13).map(move |h| (w as f32, h as f32)))
+        {
+            for (vertical, unlocked) in [(false, false), (false, true), (true, false), (true, true)]
+            {
+                let folded = View {
+                    w,
+                    h,
+                    vertical,
+                    unlocked,
+                    ..Default::default()
+                };
+                let open = View {
+                    side: true,
+                    ..folded
+                };
+                let (stage, bar) = (open.stage(), open.toolbar(&values(), &measure));
+                let Some(panel) = open.side_panel() else {
+                    assert_eq!(stage, folded.stage(), "放不下時和沒有封面一樣");
+                    continue;
+                };
+                shown[vertical as usize] += 1;
+                assert!(apart(&panel, &stage), "{open:?}");
+                assert!(!unlocked || open.bar_on_hover() || apart(&panel, &bar.rect));
+                let least = if vertical { 120.0 } else { 200.0 };
+                if open.above() {
+                    assert!(stage.h >= 160.0, "{open:?} {stage:?}");
+                } else {
+                    assert!(stage.w >= least, "{open:?} {stage:?}");
+                }
+                let plan = open.credit(Some(panel));
+                assert!(plan.art <= panel.w + 0.01 && plan.art <= panel.h + 0.01);
+                for view in [open, folded] {
+                    let bar = view.toolbar(&values(), &measure);
+                    let is_fold = |b: &&(Tool, Rect, String)| matches!(b.0, Tool::Fold { .. });
+                    if let Some((_, r, _)) = bar.buttons.iter().find(is_fold) {
+                        assert!(apart(r, &view.stage()), "{view:?} {r:?}");
+                        assert!(apart(r, &bar.rect), "{view:?} {r:?}");
+                        assert!(!view.side || apart(r, &panel), "{view:?} {r:?}");
+                    }
+                }
+            }
+        }
+        assert!(shown[0] > 500 && shown[1] > 500, "{shown:?}");
+    }
+
+    #[test]
+    fn lyrics_keep_a_usable_area_in_the_smallest_windows() {
+        for (w, h, vertical) in [(210.0, 44.0, false), (96.0, 160.0, true)] {
+            let stage = View {
+                w,
+                h,
+                vertical,
+                unlocked: true,
+                ..Default::default()
+            }
+            .stage();
+            assert!(stage.w >= 80.0 && stage.h >= 36.0, "{stage:?}");
+        }
+    }
+
+    #[test]
+    fn title_moves_below_the_cover_only_when_there_is_no_room_beside_it() {
+        let stacked = |w, h| {
+            View {
+                w,
+                h,
+                vertical: false,
+                unlocked: false,
+                ..Default::default()
+            }
+            .credit(None)
+            .below
+        };
+        assert!(!stacked(900.0, 300.0));
+        assert!(stacked(400.0, 400.0));
+        assert!(!stacked(150.0, 120.0)); // 太矮時上下放不下
+    }
+
+    #[test]
+    fn fullscreen_parts_stay_apart_on_every_monitor() {
+        let monitors = [
+            (1920.0, 1080.0),
+            (3840.0, 2160.0),
+            (1280.0, 720.0),
+            (1080.0, 1920.0),
+        ];
+        for (w, h) in monitors {
+            for (vertical, side) in [(false, true), (false, false), (true, true), (true, false)] {
+                let view = View {
+                    w,
+                    h,
+                    vertical,
+                    unlocked: true,
+                    full: true,
+                    side,
+                    island: false,
+                };
+                let stage = view.stage();
+                assert!(stage.x >= 0.0 && stage.x + stage.w <= w && stage.h <= h);
+                assert!(stage.w > w * 0.45, "{w} {h} {stage:?}");
+                let mut values = values();
+                if !side {
+                    values.song = "一首名字特別長的歌，長到工具列放不下".repeat(3);
+                }
+                let bar = view.toolbar(&values, &measure);
+                // 浮在正中間，上下左右都碰不到螢幕的邊緣
+                let r = bar.rect;
+                assert!(r.w < w * 0.95 && r.y + r.h < h - 10.0, "{r:?}");
+                assert!((r.x + r.w / 2.0 - w / 2.0).abs() < 0.01);
+                if let Some(song) = bar.song {
+                    let first = bar.buttons[0].1;
+                    assert!(song.x > r.x && song.x + song.w < first.x);
+                }
+                let has = |tool| bar.buttons.iter().any(|b| b.0 == tool);
+                assert!(has(Tool::Exit) && !has(Tool::Lock));
+                // 不管歌詞的方向和螢幕的形狀，都可以放封面
+                let above = w < h;
+                assert!(has(Tool::Fold { open: side, above }));
+                assert_eq!(view.side_panel().is_some(), side);
+                if let Some(panel) = view.side_panel() {
+                    assert!(apart(&panel, &stage));
+                }
+                for (i, (tool, r, _)) in bar.buttons.iter().enumerate() {
+                    assert!(r.x >= 0.0 && r.x + r.w <= w && r.y + r.h <= h, "{tool:?}");
+                    if matches!(tool, Tool::Fold { .. }) {
+                        assert!(apart(r, &stage), "收放按鈕不能蓋到歌詞 {r:?} {stage:?}");
+                    }
+                    for (other, o, _) in &bar.buttons[..i] {
+                        assert!(apart(r, o), "{w} {tool:?} {other:?}");
+                    }
+                }
+            }
+        }
+    }
+}

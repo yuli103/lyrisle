@@ -1,0 +1,219 @@
+//! 換樣子的途中：從一張畫面連續地變成另一張。底色的框、封面和正在唱的那句會移動、縮放過去，
+//! 其他的字跟著框走，舊的先離開，新的再進來。
+
+use crate::render::{
+    painter::{Art, Picture, Place, Rect, Text},
+    tween::Tween,
+};
+
+pub const LENGTH: f64 = 0.62;
+
+/// 一張畫面，以及它在畫布上的位置（實際像素）
+pub struct Shot<'a> {
+    pub picture: &'a Picture,
+    pub at: (i32, i32),
+    /// 正在唱的那句
+    pub line: &'a str,
+}
+
+impl Shot<'_> {
+    /// 底色的範圍；單位是畫面自己的
+    fn frame(&self) -> (Rect, f32) {
+        let p = self.picture;
+        let (w, h) = (p.size.0 as f32 / p.scale, p.size.1 as f32 / p.scale);
+        p.frame.unwrap_or((Rect::new(0.0, 0.0, w, h), p.radius))
+    }
+
+    /// 移到畫布上，單位是畫布的
+    fn outer(&self, scale: f32) -> Rect {
+        let own = Place {
+            x: self.at.0 as f32 / scale,
+            y: self.at.1 as f32 / scale,
+            zoom: self.picture.scale / scale,
+        };
+        own.rect(&self.frame().0)
+    }
+
+    /// 框變成 to 時，裡面的東西要怎麼跟著走
+    fn follow(&self, to: &Rect, drift: f32) -> Place {
+        let from = self.frame().0;
+        // 縮得太小會變成一個點，留一點大小比較好看
+        let zoom = (to.w / from.w).min(to.h / from.h).max(0.3);
+        Place {
+            x: to.x + to.w / 2.0 - (from.x + from.w / 2.0) * zoom,
+            y: to.y + to.h / 2.0 - (from.y + from.h / 2.0) * zoom + drift,
+            zoom,
+        }
+    }
+
+    fn main(&self) -> Option<&Text> {
+        let same = self.picture.texts.iter().filter(|t| t.text == self.line);
+        same.max_by(|a, b| a.paint.opacity.total_cmp(&b.paint.opacity))
+    }
+}
+
+/// 走了多少，0 到 1；一開始快，慢慢停下來
+pub fn eased(since: f64) -> f32 {
+    let mut k = Tween::default();
+    k.go(1.0, 0.0, LENGTH);
+    k.get(since)
+}
+
+fn carried(text: &Text, place: &Place, px: (f32, f32), fade: f32) -> Text {
+    let mut out = text.clone();
+    let (x, y) = (place.x * px.0, place.y * px.0);
+    // 從畫面自己的像素換成畫布的
+    let zoom = place.zoom * px.0 / px.1;
+    out.at = (text.at.0 * zoom + x, text.at.1 * zoom + y);
+    out.paint.scale *= zoom;
+    out.paint.opacity *= fade;
+    let shift = [x, y, x, y];
+    out.paint.clip = std::array::from_fn(|i| text.paint.clip[i] * zoom + shift[i]);
+    // 兩邊的背景不一樣，途中先用一般樣式
+    out.paint.glass = false;
+    out
+}
+
+/// k 是走了多少；measure 量文字的寬和高
+pub fn blend(
+    a: &Shot,
+    b: &Shot,
+    size: (u32, u32),
+    k: f32,
+    measure: impl Fn(&Text) -> (f32, f32),
+) -> Picture {
+    let (from, to) = (a.picture, b.picture);
+    let scale = to.scale;
+    let mix = |a: f32, b: f32| a + (b - a) * k;
+    let (start, end) = (a.outer(scale), b.outer(scale));
+    let frame = start.mix(&end, k);
+    let radius = mix(a.frame().1 * from.scale / scale, b.frame().1);
+    let leave = (1.0 - k * 1.9).clamp(0.0, 1.0);
+    let enter = ((k - 0.35) / 0.65).clamp(0.0, 1.0);
+    // 兩邊的框一樣大時也要看得出在移動
+    let still = (start.w - end.w).abs() + (start.h - end.h).abs() < 8.0;
+    let drift = if still {
+        frame.h.min(600.0) * 0.12
+    } else {
+        0.0
+    };
+    let place_a = a.follow(&frame, -drift * k);
+    let place_b = b.follow(&frame, drift * (1.0 - k));
+
+    let pair = a.main().zip(b.main()).and_then(|(x, y)| {
+        let ((xw, xh), (yw, yh)) = (measure(x), measure(y));
+        // 換行不同或方向不同時形狀接不起來
+        let alike = (xw / xh.max(1.0)) / (yw / yh.max(1.0)).max(0.001);
+        (!x.style.vertical && !y.style.vertical && (0.9..1.1).contains(&alike)).then_some((
+            x,
+            y,
+            (xw, xh),
+            (yw, yh),
+        ))
+    });
+    let mut texts: Vec<Text> = Vec::new();
+    for t in from
+        .texts
+        .iter()
+        .filter(|t| pair.is_none_or(|p| !std::ptr::eq(*t, p.0)))
+    {
+        texts.push(carried(t, &place_a, (scale, from.scale), leave));
+    }
+    for t in to
+        .texts
+        .iter()
+        .filter(|t| pair.is_none_or(|p| !std::ptr::eq(*t, p.1)))
+    {
+        texts.push(carried(t, &place_b, (scale, scale), enter));
+    }
+    if let Some((x, y, x_size, y_size)) = pair {
+        let middle = |t: &Text, (w, h): (f32, f32), at: (i32, i32)| {
+            let k = t.paint.scale;
+            (
+                at.0 as f32 + t.at.0 + w * k / 2.0,
+                at.1 as f32 + t.at.1 + h * k / 2.0,
+            )
+        };
+        let (p, q) = (middle(x, x_size, a.at), middle(y, y_size, b.at));
+        let (big, small) = (x.style.size * x.paint.scale, y.style.size * y.paint.scale);
+        // 用大的那個縮小，字才不會糊
+        let (base, (w, h)) = if big > small {
+            (x, x_size)
+        } else {
+            (y, y_size)
+        };
+        let zoom = mix(big, small) / base.style.size;
+        let mut line = base.clone();
+        line.at = (
+            mix(p.0, q.0) - w * zoom / 2.0,
+            mix(p.1, q.1) - h * zoom / 2.0,
+        );
+        line.paint = y.paint;
+        line.paint.scale = zoom;
+        line.paint.opacity = mix(x.paint.opacity, y.paint.opacity);
+        line.paint.stroke = mix(x.paint.stroke, y.paint.stroke);
+        line.paint.shadow = mix(x.paint.shadow, y.paint.shadow);
+        line.paint.snow = mix(x.paint.snow, y.paint.snow);
+        line.paint.ground = std::array::from_fn(|i| mix(x.paint.ground[i], y.paint.ground[i]));
+        line.paint.panel = mix(x.paint.panel, y.paint.panel);
+        line.paint.glass = false;
+        line.paint.clip = [0.0, 0.0, f32::MAX, f32::MAX];
+        line.paint.fade = [0.0; 4];
+        texts.push(line);
+    }
+    let zoomed = |art: &Art, place: &Place, own: f32| {
+        let place = Place {
+            zoom: place.zoom,
+            ..*place
+        };
+        Art {
+            rect: place.rect(&art.rect),
+            opacity: art.opacity * own,
+        }
+    };
+    let art = match (&from.art, &to.art) {
+        (Some(x), Some(y)) => {
+            let shift = |s: &Shot, r: &Rect| {
+                let own = Place {
+                    x: s.at.0 as f32 / scale,
+                    y: s.at.1 as f32 / scale,
+                    zoom: s.picture.scale / scale,
+                };
+                own.rect(r)
+            };
+            Some(Art {
+                rect: shift(a, &x.rect).mix(&shift(b, &y.rect), k),
+                opacity: mix(x.opacity, y.opacity),
+            })
+        }
+        (Some(x), None) => Some(zoomed(x, &place_a, leave)),
+        (None, Some(y)) => Some(zoomed(y, &place_b, enter)),
+        _ => None,
+    };
+    let mut snow = Vec::new();
+    for (sheets, place, share) in [(&from.snow, &place_a, 1.0 - k), (&to.snow, &place_b, enter)] {
+        for sheet in sheets {
+            let mut sheet = sheet.clone();
+            sheet.marks.iter_mut().for_each(|m| m.put(place));
+            sheet.clip = frame;
+            sheet.opacity *= share;
+            snow.push(sheet);
+        }
+    }
+    Picture {
+        size,
+        scale,
+        color: std::array::from_fn(|i| mix(from.color[i], to.color[i])),
+        ground: std::array::from_fn(|i| mix(from.ground[i], to.ground[i])),
+        panel: mix(from.panel * from.opacity, to.panel * to.opacity),
+        backdrop: mix(from.backdrop * from.opacity, to.backdrop * to.opacity),
+        opacity: 1.0,
+        frame: Some((frame, radius)),
+        radius,
+        art,
+        past: to.past,
+        snow,
+        texts,
+        ..Default::default()
+    }
+}

@@ -1065,10 +1065,7 @@ impl Painter {
                     true => ("square", "miter"),
                     false => ("round", "round"),
                 };
-                let shape = match sharp {
-                    true => shape.replace(r#" rx="2""#, "").replace(r#" ry="2""#, ""),
-                    false => shape.to_string(),
-                };
+                let shape = if sharp { squared(shape) } else { shape.into() };
                 let svg = format!(
                     r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="{cap}" stroke-linejoin="{join}">{shape}</svg>"#
                 );
@@ -1144,6 +1141,27 @@ impl Painter {
             (alpha / 0.7).min(1.0),
         )
     }
+}
+
+/// 圖示的圓角換成直角
+fn squared(shape: &str) -> String {
+    let corners = [
+        (r#" rx="2""#, ""),
+        (r#" ry="2""#, ""),
+        ("a2 2 0 0 0-2 2", "h-2v2"),
+        ("a2 2 0 0 0-2-2", "v-2h-2"),
+        ("a2 2 0 0 0 2 2", "v2h2"),
+        ("a2 2 0 0 0 2-2", "h2v-2"),
+        ("a2 2 0 0 1-2 2", "v2h-2"),
+        ("a2 2 0 0 1-2-2", "h-2v-2"),
+        ("a2 2 0 0 1 2 2", "h2v2"),
+        ("a2 2 0 0 1 2-2", "v-2h2"),
+    ];
+    let mut out = shape.to_string();
+    for (round, square) in corners {
+        out = out.replace(round, square);
+    }
+    out
 }
 
 /// 人眼覺得多亮，0 到 1

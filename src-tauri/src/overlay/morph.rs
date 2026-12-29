@@ -550,7 +550,7 @@ pub fn blend(
                 if let Mark::Word { style, .. } = m {
                     // 標籤上的字和標籤一起縮放
                     style.size *= zoom;
-                    if twin.is_none() {
+                    if sheet.on == Anchor::Frame {
                         m.fade(words.max(0.0));
                     }
                 }

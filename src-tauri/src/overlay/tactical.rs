@@ -227,7 +227,7 @@ impl Tactical {
                 let (ww, lh) = measure(&whole, &style(small));
                 let number = format!("{:02}", state.line.0);
                 let (nw, _) = measure(&number, &style(small));
-                let y = base - 4.0 * u - lh;
+                let y = base - 5.2 * u - lh;
                 to.push(word(whole, small, (right - ww, y), WHITE, 0.7 * boot));
                 let plate = Rect::new(
                     right - ww - nw - 8.0 * u,
@@ -235,8 +235,17 @@ impl Tactical {
                     nw + 5.0 * u,
                     lh + 1.2 * u,
                 );
-                to.push(block(plate.x, plate.y, plate.w, plate.h, WHITE, 0.9 * boot));
-                to.push(word(number, small, (plate.x + 2.5 * u, y), BLACK, boot));
+                // 半透明的視窗裡牌子也要夠亮，黑字才讀得到
+                let clear = (boot * 1.3).min(1.0);
+                to.push(block(
+                    plate.x,
+                    plate.y,
+                    plate.w,
+                    plate.h,
+                    WHITE,
+                    0.95 * clear,
+                ));
+                to.push(word(number, small, (plate.x + 2.5 * u, y), BLACK, clear));
                 let (lw, _) = measure("LINE", &style(small));
                 let x = plate.x - 3.0 * u - lw;
                 to.push(word("LINE".into(), small, (x, y), WHITE, 0.7 * boot));
@@ -247,7 +256,7 @@ impl Tactical {
             }
             let time = format!("{} / {}", clock(state.time.0), clock(state.time.1));
             let (tw, lh) = measure(&time, &style(small));
-            let y = base - 4.0 * u - lh;
+            let y = base - 5.2 * u - lh;
             to.push(word(time, small, (side, y), WHITE, 0.7 * boot));
             if p.full {
                 let at = (side + tw + 10.0 * u, y);
@@ -277,7 +286,7 @@ impl Tactical {
             sheet(back, Anchor::Frame, Rect::default()),
             sheet(head, Anchor::Head, span(top)),
             sheet(time, Anchor::Time, span(base - 10.5 * u)),
-            sheet(foot, Anchor::Foot, span(base - 12.0 * u)),
+            sheet(foot, Anchor::Foot, span(base - 13.2 * u)),
         ]
     }
 

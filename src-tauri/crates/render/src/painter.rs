@@ -297,7 +297,7 @@ pub struct Painter {
     brush: ID2D1SolidColorBrush,
     wic: IWICImagingFactory,
     lines: Vec<Drawn>,
-    icons: Vec<((&'static str, bool), ID2D1SvgDocument)>,
+    icons: Vec<((&'static str, bool, bool), ID2D1SvgDocument)>,
     art: Option<ID2D1Bitmap1>,
     /// 封面縮小後模糊，當全螢幕的背景
     blurred: Option<ID2D1Bitmap1>,
@@ -999,7 +999,7 @@ impl Painter {
             if !b.icon.is_empty() {
                 self.icon(
                     b.icon,
-                    b.strong,
+                    (b.strong, p.sharp),
                     (x, b.rect.y + (b.rect.h - icon) / 2.0),
                     icon,
                     clear,
@@ -1050,18 +1050,27 @@ impl Painter {
     fn icon(
         &mut self,
         shape: &'static str,
-        strong: bool,
+        (strong, sharp): (bool, bool),
         at: (f32, f32),
         size: f32,
         alpha: f32,
     ) -> Result<()> {
-        let key = (shape, strong);
+        let key = (shape, strong, sharp);
         let i = match self.icons.iter().position(|(k, _)| *k == key) {
             Some(i) => i,
             None => {
                 let ink = if strong { "#171717" } else { "#fff" };
+                // 戰術介面的圖示沒有圓頭和圓角
+                let (cap, join) = match sharp {
+                    true => ("square", "miter"),
+                    false => ("round", "round"),
+                };
+                let shape = match sharp {
+                    true => shape.replace(r#" rx="2""#, "").replace(r#" ry="2""#, ""),
+                    false => shape.to_string(),
+                };
                 let svg = format!(
-                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{shape}</svg>"#
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="{ink}" stroke-width="2" stroke-linecap="{cap}" stroke-linejoin="{join}">{shape}</svg>"#
                 );
                 let size = D2D_SIZE_F {
                     width: 24.0,

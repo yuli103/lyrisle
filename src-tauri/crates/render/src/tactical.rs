@@ -11,6 +11,8 @@ pub const WHITE: [f32; 3] = [0.93, 0.95, 0.96];
 pub const BLACK: [f32; 3] = [0.05, 0.055, 0.06];
 /// 唯一的強調色
 pub const SIGNAL: [f32; 3] = [0.10, 0.70, 0.93];
+/// 警示黃：只用在小面積的標示，像機具上的貼紙
+pub const HAZARD: [f32; 3] = [1.0, 0.80, 0.05];
 /// 視窗和選單的底色
 pub(crate) const GROUND: [f32; 3] = [0.075, 0.082, 0.09];
 
@@ -87,6 +89,55 @@ pub fn stripes(to: &mut Vec<Mark>, r: Rect, color: [f32; 3], alpha: f32) {
     to.extend(
         (0..count).map(|i| slant(r.x + i as f32 * step, r.y, step * 0.52, r.h, color, alpha)),
     );
+}
+
+/// 黃底黑斜紋的警示條
+pub fn hazard(to: &mut Vec<Mark>, r: Rect, alpha: f32) {
+    to.push(block(r.x, r.y, r.w, r.h, HAZARD, alpha));
+    let step = r.h * 1.4;
+    let count = ((r.w - r.h * 0.6) / step).floor().max(0.0) as usize;
+    to.extend((0..count).map(|i| {
+        let x = r.x + (i as f32 + 0.3) * step;
+        slant(x, r.y, step * 0.45, r.h, BLACK, alpha)
+    }));
+}
+
+/// 右下角的黃色小三角，(x, y) 是角的位置
+pub fn wedge(to: &mut Vec<Mark>, (x, y): (f32, f32), size: f32, alpha: f32) {
+    to.push(shape(
+        vec![(x, y - size), (x, y), (x - size, y)],
+        HAZARD,
+        alpha,
+    ));
+}
+
+/// 像地形圖的等高線，一圈是一個有洞的多邊形；seed 不同，地形就不同
+pub fn contours(
+    to: &mut Vec<Mark>,
+    (x, y): (f32, f32),
+    size: f32,
+    thick: f32,
+    seed: u32,
+    alpha: f32,
+) {
+    const RINGS: usize = 6;
+    const STEPS: usize = 72;
+    let phase = |i: u32| (seed.rotate_left(i * 7) % 628) as f32 / 100.0;
+    for ring in 1..=RINGS {
+        let k = ring as f32 / RINGS as f32;
+        let edge = |i: usize, out: f32| {
+            let turn = std::f32::consts::TAU * (i % STEPS) as f32 / STEPS as f32;
+            // 外圈起伏大，裡面慢慢變圓
+            let wave = (turn * 2.0 + phase(0)).sin() * 0.16
+                + (turn * 3.0 + phase(1) + k).sin() * 0.10
+                + (turn * 5.0 + phase(2) - k * 2.0).sin() * 0.05;
+            let r = size * k * (1.0 + wave * (0.4 + 0.6 * k)) + out;
+            (x + r * turn.cos(), y + r * turn.sin())
+        };
+        let outer = (0..=STEPS).map(|i| edge(i, thick));
+        let inner = (0..=STEPS).rev().map(|i| edge(i, 0.0));
+        to.push(shape(outer.chain(inner).collect(), WHITE, alpha));
+    }
 }
 
 /// 四個角的直角框，out 是離範圍多遠
@@ -169,5 +220,6 @@ pub(crate) fn plate(w: f32, h: f32) -> Vec<Mark> {
         },
     ];
     brackets(&mut marks, &Rect::new(0.0, 0.0, w, h), 0.0, 14.0, 2.0, 0.9);
+    wedge(&mut marks, (w - 5.0, h - 5.0), 6.0, 0.95);
     marks
 }

@@ -2,6 +2,10 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
+## Unreleased
+
+- The tactical look picks up an industrial style: yellow and black hazard bars, the line number on a white plate, and a yellow mark in the lower right corner. Full screen and large windows also show contour lines that differ for every song. Button icons now have square corners.
+
 ## 2.1.0
 
 - The tactical look goes further, and the island, the window and full screen now share one design: a status label, a track number, corner marks, a timeline with a tick for every line, and an arrow and slashes on the current line. New cells show how far the current line has gone. The island now has cut or square corners, and a row of labels when it opens. Smaller windows show fewer marks.

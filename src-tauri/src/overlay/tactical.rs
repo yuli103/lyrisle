@@ -6,7 +6,8 @@ use super::geometry::LOW;
 use crate::render::{
     painter::{Anchor, Mark, Rect, Sheet},
     tactical::{
-        block, brackets, shape, slant, stripes, style, triangle, word, BLACK, SIGNAL, WHITE,
+        block, brackets, contours, hazard, shape, slant, style, triangle, wedge, word, BLACK,
+        HAZARD, SIGNAL, WHITE,
     },
     text::Style,
     tween::Tween,
@@ -221,10 +222,25 @@ impl Tactical {
         if footed {
             let to = &mut foot;
             if state.line.1 > 0 {
-                let count = format!("LINE {}", state.count());
-                let (lw, lh) = measure(&count, &style(small));
+                // 第幾句寫在白色的牌子上，像零件的編號
+                let whole = format!("/ {:02}", state.line.1);
+                let (ww, lh) = measure(&whole, &style(small));
+                let number = format!("{:02}", state.line.0);
+                let (nw, _) = measure(&number, &style(small));
                 let y = base - 4.0 * u - lh;
-                to.push(word(count, small, (right - lw, y), WHITE, 0.7 * boot));
+                to.push(word(whole, small, (right - ww, y), WHITE, 0.7 * boot));
+                let plate = Rect::new(
+                    right - ww - nw - 8.0 * u,
+                    y - 0.6 * u,
+                    nw + 5.0 * u,
+                    lh + 1.2 * u,
+                );
+                to.push(block(plate.x, plate.y, plate.w, plate.h, WHITE, 0.9 * boot));
+                to.push(word(number, small, (plate.x + 2.5 * u, y), BLACK, boot));
+                let (lw, _) = measure("LINE", &style(small));
+                let x = plate.x - 3.0 * u - lw;
+                to.push(word("LINE".into(), small, (x, y), WHITE, 0.7 * boot));
+                let lw = right - x;
                 let high = 4.0 * u;
                 let at = (right - lw - 5.0 * u, y + (lh - high) / 2.0);
                 cells(to, at, high, state.cells(), hot, boot);
@@ -272,6 +288,10 @@ impl Tactical {
         let (cx, cy, size) = (w * 0.885, h * 0.2, w.min(h) * 0.27);
         // 小視窗裡會和歌詞、大編號擠在一起
         if p.full || w >= 700.0 && h >= 330.0 {
+            // 每首歌的地形不一樣
+            let at = (w * 0.8, h * 0.9);
+            let thick = (0.45 * u).max(1.0);
+            contours(to, at, w.min(h) * 0.5, thick, self.code, 0.07 * boot);
             for (k, alpha) in [(1.0, 0.09), (0.72, 0.05)] {
                 let size = size * k * (0.9 + 0.1 * boot);
                 let thick = (0.6 * u).max(1.0);
@@ -324,6 +344,8 @@ impl Tactical {
             let whole = Rect::new(0.0, 0.0, w, p.h);
             let thick = (0.7 * u).max(1.0);
             brackets(to, &whole, -rim, long, thick, alpha);
+            let inside = rim + 3.0 * u;
+            wedge(to, (w - inside, p.h - inside), 6.0 * u, alpha / 0.55 * 0.95);
         }
     }
 
@@ -385,8 +407,9 @@ impl Tactical {
             end -= cw + 6.0 * u;
         }
         if end - 40.0 * u > from + 12.0 * u {
-            let band = Rect::new(end - 40.0 * u, top + tall * 0.28, 40.0 * u, tall * 0.44);
-            stripes(to, band, WHITE, 0.4 * boot);
+            let high = tall * 0.5;
+            let band = Rect::new(end - 40.0 * u, top + (tall - high) / 2.0, 40.0 * u, high);
+            hazard(to, band, 0.9 * boot);
             end = band.x - 6.0 * u;
             let long = (end - from).max(0.0) * grown;
             let thin = (0.45 * u).max(1.0);
@@ -443,14 +466,14 @@ impl Tactical {
             corner(&mut edges, f.x + 3.0, bottom - 3.0, 1.0, -1.0);
             if s.cut > 0.0 {
                 let (c, t) = (s.cut, 2.0);
-                for (x, y, d) in [(f.x, f.y, 1.0), (right, bottom, -1.0)] {
+                for (x, y, d, color) in [(f.x, f.y, 1.0, hot), (right, bottom, -1.0, HAZARD)] {
                     let points = vec![
                         (x, y + c * d),
                         (x + c * d, y),
                         (x + (c + t) * d, y),
                         (x, y + (c + t) * d),
                     ];
-                    edges.push(shape(points, hot, 0.9 * seen));
+                    edges.push(shape(points, color, 0.9 * seen));
                 }
             } else {
                 corner(&mut edges, f.x + 3.0, f.y + 3.0, 1.0, 1.0);

@@ -1205,24 +1205,31 @@ fn better_details_do_not_replay_the_entrance() {
     );
     let size = (900, 300);
     walk(&bench, &mut s, size, (17.0, 18.5), |_, _, _| {});
-    let seen = |p: &Picture| -> Vec<_> {
-        let all = p.texts.iter();
-        all.map(|t| (t.text.clone(), t.at, t.paint.opacity))
-            .collect()
+    // 進場和離開的第一張看不出差別，要往後看一段
+    let path = |s: &mut Scene, (from, to): (f64, f64)| {
+        let mut seen = Vec::new();
+        walk(&bench, s, size, (from, to), |_, p, _| {
+            let all = p.texts.iter();
+            seen.push(
+                all.map(|t| (t.text.clone(), t.at, t.paint.opacity))
+                    .collect::<Vec<_>>(),
+            );
+        });
+        seen
     };
-    let before = s.picture(&bench.painter.text, size, 1.0, false, START + 18.5);
+    let still = path(&mut s, (18.5, 18.6)).pop().unwrap();
     // 查完後才知道有幾份、從哪裡來，歌詞本身一樣
     let mut next = s.lyrics.clone();
     (next.count, next.source) = (next.count + 4, Some("AMLL"));
     s.set_lyrics(next.clone());
-    let after = s.picture(&bench.painter.text, size, 1.0, false, START + 18.5);
-    assert_eq!(seen(&before), seen(&after));
+    for now in path(&mut s, (18.6, 18.9)) {
+        assert_eq!(now, still);
+    }
     assert_eq!(s.lyrics, next);
     // 字不一樣就要換
     next.lines[0].text.push('啊');
     s.set_lyrics(next);
-    let after = s.picture(&bench.painter.text, size, 1.0, false, START + 18.5);
-    assert_ne!(seen(&before), seen(&after));
+    assert_ne!(path(&mut s, (18.9, 19.1)).pop().unwrap(), still);
 }
 
 #[test]
@@ -1779,39 +1786,160 @@ fn real_window() {
     screen.draw(&mut scene, window.scale(), START + 3.0);
     assert_eq!(screen.last.as_ref().unwrap().size, (500, 200));
 
-    // 變成別的樣子：途中畫在另一個視窗上，自己藏在後面但仍然算顯示中
-    let to = Bounds {
-        x: 300,
-        y: 60,
-        width: 760,
-        height: 300,
-    };
-    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::IsWindowVisible};
-    let veil = || unsafe { IsWindowVisible(HWND(window.veil as _)) }.as_bool();
-    assert!(!veil());
-    assert!(screen.leave(scene.line(), to, false, START + 3.0));
-    scene.leaping = true;
-    scene.leap();
-    window.put(to).unwrap();
-    assert!(veil() && window.visible() && window.bounds() == Some(to));
-    let (clock, mut frames) = (Instant::now(), 0);
-    while scene.leaping {
-        let now = START + 3.0 + clock.elapsed().as_secs_f64();
-        screen.draw(&mut scene, window.scale(), now);
-        frames += 1;
-        assert!(now < START + 5.0, "動畫沒有結束");
-        std::thread::sleep(Duration::from_millis(4));
-        // 途中滑鼠不能被蓋著的動畫擋住
-        assert_ne!(front(), HWND(window.veil as _));
-    }
-    let slow = clock.elapsed().as_secs_f64() / frames as f64;
-    println!("換樣子的動畫：每張 {:.1} ms", slow * 1000.0);
-    assert!(frames > 15, "只畫了 {frames} 張");
-    assert!(!veil() && screen.leap.is_none());
-    assert_eq!(screen.last.as_ref().unwrap().size, (760, 300));
-
     window.hide();
     screen.draw(&mut scene, window.scale(), START + 9.0);
     assert!(screen.capture.is_none(), "隱藏時不能繼續擷取");
     window.close();
+}
+
+/// 換樣子時底色不能閃。會在螢幕左上角開兩個小視窗大約兩秒，所以平常不跑：
+/// cargo test --lib real_switch -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_switch() {
+    use super::Screen;
+    use crate::{
+        settings::Bounds,
+        window::{Handlers, Window},
+    };
+    use std::{
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            mpsc, Arc,
+        },
+        time::{Duration, Instant},
+    };
+    use windows::Win32::{
+        Foundation::{HWND, POINT},
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::{
+            HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
+            WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, DispatchMessageW, IsWindowVisible, PeekMessageW,
+                WindowFromPoint, MSG, PM_REMOVE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                WS_POPUP, WS_VISIBLE,
+            },
+        },
+    };
+
+    let _bench = Bench::new(); // 初始化 COM
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let window = Window::create(move || Handlers {
+        mouse: Box::new(|_| {}),
+        command: Box::new(|_| {}),
+        moved: Box::new(|_| {}),
+        hidden: Box::new(|| {}),
+    })
+    .unwrap();
+    let place = |x, width, height| Bounds {
+        x,
+        y: 60,
+        width,
+        height,
+    };
+    let (from, to) = (place(60, 700, 240), place(300, 760, 300));
+    window.place(Layout::Classic, Some(from)).unwrap();
+    // 後面墊一塊淺色的，底色疊兩次或不見都看得出來
+    let behind = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            windows_core::w!("STATIC"),
+            None,
+            WS_POPUP | WS_VISIBLE,
+            40,
+            40,
+            1040,
+            340,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    let pump = || unsafe {
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&msg);
+        }
+    };
+    pump();
+
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+    let (sender, _events) = mpsc::channel();
+    let mut screen = Screen::new(window.clone(), fonts, sender);
+    // 沒有字，量到的才只有底色
+    let mut scene = scene(settings(Layout::Classic, false), Status::Ok, Vec::new());
+    let clock = Instant::now();
+    let now = || START + clock.elapsed().as_secs_f64();
+    screen.draw(&mut scene, window.scale(), now());
+    window.show();
+    window.raise();
+    while now() < START + 0.6 {
+        pump();
+        screen.draw(&mut scene, window.scale(), now());
+        std::thread::sleep(Duration::from_millis(8));
+    }
+
+    // 兩個位置都在框裡面的一點，一直看它在螢幕上多亮
+    let light = || unsafe {
+        let dc = GetDC(None);
+        let color = GetPixel(dc, 530, 180).0;
+        ReleaseDC(None, dc);
+        (color & 255) as i32
+    };
+    let before = light();
+    let done = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            while !done.load(Ordering::Relaxed) {
+                seen.push(light());
+            }
+            seen
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+
+    // 途中畫在另一個視窗上，自己仍然算顯示中
+    let veil = HWND(window.veil as _);
+    let veiled = || unsafe { IsWindowVisible(veil) }.as_bool();
+    assert!(!veiled());
+    let start = now();
+    assert!(screen.leave(scene.line(), to, false, start));
+    scene.leaping = true;
+    scene.leap();
+    window.put(to).unwrap();
+    assert!(veiled() && window.visible() && window.bounds() == Some(to));
+    let mut frames = 0;
+    while scene.leaping {
+        screen.draw(&mut scene, window.scale(), now());
+        frames += 1;
+        assert!(now() < start + 2.0, "動畫沒有結束");
+        std::thread::sleep(Duration::from_millis(4));
+        // 途中滑鼠不能被蓋著的動畫擋住
+        let front = unsafe { WindowFromPoint(POINT { x: 530, y: 180 }) };
+        assert_ne!(front, veil);
+    }
+    println!(
+        "換樣子的動畫：每張 {:.1} ms",
+        (now() - start) * 1000.0 / frames as f64
+    );
+    assert!(frames > 15, "只畫了 {frames} 張");
+    assert!(!veiled() && screen.leap.is_none());
+    assert_eq!(screen.last.as_ref().unwrap().size, (760, 300));
+    std::thread::sleep(Duration::from_millis(150));
+    done.store(true, Ordering::Relaxed);
+    let seen = watcher.join().unwrap();
+
+    unsafe { DestroyWindow(behind).unwrap() };
+    window.close();
+    let (dark, bright) = (*seen.iter().min().unwrap(), *seen.iter().max().unwrap());
+    println!(
+        "底色：原本 {before}，途中 {dark} 到 {bright}，看了 {} 次",
+        seen.len()
+    );
+    assert!((45..100).contains(&before), "墊在後面的視窗沒有出現");
+    assert!(before - dark < 15 && bright - before < 15, "底色閃了一下");
 }

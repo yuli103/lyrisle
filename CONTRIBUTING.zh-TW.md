@@ -19,7 +19,7 @@ npm test         # 發布流程的測試
 cd src-tauri && cargo test --workspace
 ```
 
-畫面不用開程式就能檢查：`cargo test --workspace previews` 會把各種版面畫成圖，存在 `src-tauri/target/preview`。視窗行為用 `cargo test --lib real_window -- --ignored --nocapture`，會在螢幕上短暫開一個小視窗。
+畫面不用開程式就能檢查：`cargo test --workspace previews` 會把各種版面畫成圖，存在 `src-tauri/target/preview`。視窗行為用 `cargo test --lib real_ -- --ignored --nocapture --test-threads=1`，會在螢幕上短暫開幾個小視窗。
 
 除錯版可以用環境變數 `LYRICS_TEST_SERVER` 把歌詞請求導到本機的測試伺服器，正式版會忽略。
 

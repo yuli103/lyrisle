@@ -328,12 +328,9 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
         Ok(())
     }
 
-    let title = match sharp {
-        true => plain(22.0),
-        false => Style {
-            face: fonts::title(),
-            ..plain(24.0)
-        },
+    let title = Style {
+        face: fonts::title(),
+        ..plain(if sharp { 22.0 } else { 24.0 })
     };
     let left = if sharp { 33.0 } else { 26.0 };
     let rect = Rect::new(left, 10.0, 300.0, HEAD - 14.0);

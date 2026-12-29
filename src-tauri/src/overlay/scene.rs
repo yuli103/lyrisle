@@ -125,6 +125,8 @@ pub(super) struct Arranged {
     view: View,
     scale: f32,
     font: String,
+    /// 工具列的字跟著視窗的樣子換
+    sharp: bool,
     size: f32,
     lead: f64,
     most: usize,
@@ -235,7 +237,7 @@ impl Scene {
             song_lead: 0.0,
             tracker: Tracker::default(),
             lyrics: Lyrics::default(),
-            face: face(&settings.font, settings.vertical()),
+            face: face(settings.face_name(), settings.vertical()),
             stage: Stage::default(),
             cover: None,
             accent: [1.0; 3],
@@ -378,6 +380,7 @@ impl Scene {
             _ => "",
         };
         let font = match s.font.as_str() {
+            "tactical" => tr(["戰術", "Tactical", "タクティカル"]),
             "gothic" => tr(["黑體", "Sans", "ゴシック"]),
             "mincho" => tr(["明朝", "Serif", "明朝"]),
             "round" => tr(["圓體", "Rounded", "丸ゴシック"]),
@@ -551,7 +554,8 @@ impl Scene {
                 side: s.cover_open() && self.tracker.track.is_some(),
             },
             scale,
-            font: s.font.clone(),
+            font: s.face_name().into(),
+            sharp: crate::render::tactical::on(),
             size: 0.0,
             lead: s.lead + self.song_lead,
             most: s.max_lines,
@@ -691,7 +695,7 @@ impl Scene {
     /// 小字用歌詞的樣式縮小；翻譯是中文，要用中文字形
     fn note_style(&self, row: &Row) -> Style {
         let style = self.line_style(row);
-        let font = match self.settings.font.as_str() {
+        let font = match self.settings.face_name() {
             "auto" if self.face.japanese && self.face == face("mincho", true) => "mincho",
             font => font,
         };

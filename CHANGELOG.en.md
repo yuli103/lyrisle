@@ -5,6 +5,7 @@ English notes start with the first version that has an English interface. Earlie
 ## Unreleased
 
 - New tactical look: frames, numbers, hazard stripes and a timeline mark the song and the current line, and Settings, the tray menu, update cards and the installer share the same style. It is on by default. In Settings under Appearance, you can switch the lyrics back to a plain look and the windows back to liquid glass, separately.
+- New Tactical font: angular letters and numbers with chamfered corners, paired with a crisp bold sans for Chinese and Japanese. It is the default with the tactical look, and windows, menus and labels use it too. A lyrics font you chose yourself stays as it is.
 - Removed Christmas snow.
 - Covers from YouTube Music are now sharp. Browsers only provide a small image, so the app looks up the title and artist in Apple's public music catalog to find a larger copy of the same cover. If there is no match, the small one stays.
 - When lyrics are missing or wrong, you can search for them yourself. Open Find or import lyrics from the tray menu or the Lyrics page in Settings. The one you pick is used right away and remembered for that song.

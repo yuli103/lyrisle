@@ -4,8 +4,9 @@
 
     pip install fonttools brotli
     npm install --no-save @fontsource/{shippori-mincho,noto-serif-tc,zen-maru-gothic,huninn,klee-one,lxgw-wenkai-tc,yusei-magic,iansui}@6.0.0
+    npm install --no-save @fontsource/{chakra-petch,noto-sans-tc,noto-sans-jp}@6.0.1
 
-安裝畫面的兩個標題字型（中文和日文）只需要 fonttools，改了 crates/setup/src/main.rs 的文字後執行：
+安裝畫面的字型只需要 fonttools，改了 crates/setup/src/main.rs 的文字後執行：
 
     python scripts/fonts.py title
 
@@ -32,6 +33,10 @@ FONTS = [
     ("lxgw-wenkai-tc", 700, "Lyrics Kai TC"),
     ("yusei-magic", 400, "Lyrics Hand JP"),
     ("iansui", 400, "Lyrics Hand TC"),
+    # 戰術介面：有切角的英文和數字，中文和日文用同樣粗細的黑體
+    ("chakra-petch", 600, "Lyrics Signal"),
+    ("noto-sans-tc", 600, "Lyrics Signal TC"),
+    ("noto-sans-jp", 600, "Lyrics Signal JP"),
 ]
 
 
@@ -70,9 +75,18 @@ def build(job):
 def title():
     """安裝程式在字型裝好之前就要用，所以另外帶一份只有用到的字的"""
     setup = os.path.join(ROOT, "src-tauri/crates/setup")
-    with open(os.path.join(setup, "src/main.rs"), encoding="utf8") as source:
-        letters = set(source.read()) | {chr(c) for c in range(0x20, 0x7F)}
-    for source, name in [("LyricsMinchoTC.ttf", "title.ttf"), ("LyricsMinchoJP.ttf", "title-ja.ttf")]:
+    letters = {chr(c) for c in range(0x20, 0x7F)} | {"・"}
+    # 語言的名稱在 lang.rs
+    for file in [*glob.glob(os.path.join(setup, "src/*.rs")), os.path.join(setup, "../render/src/lang.rs")]:
+        with open(file, encoding="utf8") as source:
+            letters |= set(source.read())
+    for source, name in [
+        ("LyricsMinchoTC.ttf", "title.ttf"),
+        ("LyricsMinchoJP.ttf", "title-ja.ttf"),
+        ("LyricsSignal.ttf", "signal.ttf"),
+        ("LyricsSignalTC.ttf", "signal-tc.ttf"),
+        ("LyricsSignalJP.ttf", "signal-ja.ttf"),
+    ]:
         font = TTFont(os.path.join(TARGET, source))
         cutter = subset.Subsetter(subset.Options(name_IDs=["*"], hinting=False, layout_features=[]))
         cutter.populate(text="".join(letters))

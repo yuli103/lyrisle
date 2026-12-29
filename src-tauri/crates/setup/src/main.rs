@@ -27,10 +27,13 @@ use windows::Win32::{
 
 const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.exe"));
 const PAYLOAD_NAME: &str = "install.exe";
-/// 標題用的字型，只含這個檔案裡出現的字；由 scripts/fonts.py 產生
-const TITLE_FONTS: [(&str, &[u8]); 2] = [
+/// 畫面用的字型，只含安裝程式裡出現的字；由 scripts/fonts.py 產生
+const FONTS: [(&str, &[u8]); 5] = [
     ("title.ttf", include_bytes!("../title.ttf")),
     ("title-ja.ttf", include_bytes!("../title-ja.ttf")),
+    ("signal.ttf", include_bytes!("../signal.ttf")),
+    ("signal-tc.ttf", include_bytes!("../signal-tc.ttf")),
+    ("signal-ja.ttf", include_bytes!("../signal-ja.ttf")),
 ];
 /// 程式放設定的資料夾，名字是 tauri.conf.json 的 identifier
 const SETTINGS: &str = "dev.yl.lyrics-teleprompter";
@@ -212,7 +215,7 @@ fn unpack() -> io::Result<PathBuf> {
         fs::remove_dir_all(&folder)?;
     }
     fs::create_dir(&folder)?;
-    for (name, font) in TITLE_FONTS {
+    for (name, font) in FONTS {
         fs::write(folder.join(name), font)?;
     }
     Ok(folder)

@@ -1,7 +1,10 @@
 //! 字體選擇。中文字型缺的字會往後找；日文歌另外排順序，漢字字形才會正確。
 //! 名稱以 Lyrics 開頭的字型在 fonts/，來源與授權見 fonts/LICENSE。
 
-use crate::lang::{self, Lang};
+use crate::{
+    lang::{self, Lang},
+    tactical,
+};
 use std::{cell::RefCell, path::Path};
 use windows::{
     core::{w, Result, HSTRING, PCWSTR},
@@ -30,17 +33,18 @@ const PLAIN_JAPANESE: Face = Face {
     ..PLAIN
 };
 
-/// 編號和標籤用的窄體，Windows 內建
+/// 戰術介面的編號和標籤，筆畫的轉角是斜切的
 pub const TECH: Face = Face {
-    family: "Bahnschrift",
-    weight: 600,
-    others: &["Segoe UI"],
+    family: "Lyrics Signal",
+    weight: 400,
+    others: &["Bahnschrift", "Segoe UI"],
     japanese: false,
 };
 
 /// 工具列和一般文字
 pub fn plain() -> Face {
     match lang::now() {
+        now if tactical::on() => face("tactical", now == Lang::Ja),
         Lang::Ja => PLAIN_JAPANESE,
         _ => PLAIN,
     }
@@ -48,7 +52,8 @@ pub fn plain() -> Face {
 
 /// 設定視窗和卡片的標題
 pub fn title() -> Face {
-    face("mincho", lang::now() == Lang::Ja)
+    let name = if tactical::on() { "tactical" } else { "mincho" };
+    face(name, lang::now() == Lang::Ja)
 }
 
 /// name 是設定裡的字體名稱，選項清單在 tray.rs
@@ -65,6 +70,21 @@ pub fn face(name: &str, japanese: bool) -> Face {
         ("kai", false) => ("Lyrics Kai TC", 400, &["Lyrics Kai JP", "DFKai-SB"]),
         ("kai", true) => ("Lyrics Kai JP", 400, &["Lyrics Kai TC"]),
         ("hand", false) => ("Lyrics Hand TC", 400, &["Lyrics Hand JP", "DFKai-SB"]),
+        // 英文和數字先用斜切的那一份，漢字和假名往後找
+        ("tactical", false) => (
+            "Lyrics Signal",
+            400,
+            &[
+                "Lyrics Signal TC",
+                "Lyrics Signal JP",
+                "Microsoft JhengHei UI",
+            ],
+        ),
+        ("tactical", true) => (
+            "Lyrics Signal",
+            400,
+            &["Lyrics Signal JP", "Lyrics Signal TC", "Yu Gothic UI"],
+        ),
         ("hand", true) => ("Lyrics Hand JP", 400, &["Lyrics Hand TC"]),
         (_, true) => ("Segoe UI", 700, &["Yu Gothic UI", "Meiryo"]),
         (_, false) => ("Segoe UI", 700, &["Microsoft JhengHei UI"]),

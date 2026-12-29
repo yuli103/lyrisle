@@ -96,8 +96,9 @@ const LANGUAGES: [(Words, &str); 4] = [
     ([LANGS[2].1; 3], LANGS[2].0),
 ];
 /// 字型本身在 render/fonts.rs，工具列上的名稱在 overlay/scene.rs
-pub const FONTS: [(Words, &str); 6] = [
+pub const FONTS: [(Words, &str); 7] = [
     (["預設", "Default", "既定"], "auto"),
+    (["戰術", "Tactical", "タクティカル"], "tactical"),
     (["黑體", "Sans", "ゴシック"], "gothic"),
     (["明朝", "Serif", "明朝"], "mincho"),
     (["圓體", "Rounded", "丸ゴシック"], "round"),
@@ -339,9 +340,9 @@ fn view(
         item(
             tr(["字體", "Font", "フォント"]),
             tr([
-                "預設是日文歌用明朝，其他用黑體。",
-                "By default, Japanese songs use Serif and others use Sans.",
-                "既定では、日本語の曲は明朝、ほかはゴシックです。",
+                "預設跟著歌詞畫面：戰術介面用戰術字體；簡潔時日文歌用明朝，其他用黑體。",
+                "Default follows the lyrics style: Tactical has its own font. With Plain, Japanese songs use Serif and others use Sans.",
+                "既定は歌詞の見た目に合わせます。タクティカルでは専用のフォント、シンプルでは日本語の曲は明朝、ほかはゴシックです。",
             ]),
             options("font", &FONTS, &s.font),
         ),

@@ -165,7 +165,7 @@ impl Scene {
             note,
             next,
             size: em,
-            font: self.settings.font.clone(),
+            font: self.settings.face_name().into(),
             room: (cw - 24.0 - WIDE * 2.0) * s,
         };
         if key.font != self.island.key.font || key.words != self.island.key.words {

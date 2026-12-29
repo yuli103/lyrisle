@@ -54,7 +54,7 @@ SOFTWARE.
 
 ## Fonts
 
-The fonts in `src-tauri/fonts/` were merged from [Fontsource](https://fontsource.org) packages, renamed, and stripped of unused layout data. `src-tauri/crates/setup/title.ttf` and `title-ja.ttf` are subsets of Lyrics Mincho TC and Lyrics Mincho JP. All of them, including the subsets, are under the SIL Open Font License 1.1. The full license texts are in [FONTS.md](FONTS.md) and `src-tauri/fonts/LICENSE`.
+The fonts in `src-tauri/fonts/` were merged from [Fontsource](https://fontsource.org) packages, renamed, and stripped of unused layout data. `src-tauri/crates/setup/title.ttf` and `title-ja.ttf` are subsets of Lyrics Mincho TC and Lyrics Mincho JP, and `signal.ttf`, `signal-tc.ttf` and `signal-ja.ttf` in the same folder are subsets of Lyrics Signal, Lyrics Signal TC and Lyrics Signal JP. All of them, including the subsets, are under the SIL Open Font License 1.1. The full license texts are in [FONTS.md](FONTS.md) and `src-tauri/fonts/LICENSE`.
 
 | Font | Source package | Copyright |
 |---|---|---|

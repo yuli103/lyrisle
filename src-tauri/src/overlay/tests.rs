@@ -245,6 +245,7 @@ fn previews() {
         shot(bench, &mut s, name, css, 1.25, 3.0);
     }
     for (font, _) in [
+        ("tactical", 0),
         ("gothic", 0),
         ("mincho", 0),
         ("round", 0),

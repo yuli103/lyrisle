@@ -162,6 +162,14 @@ impl Settings {
         self
     }
 
+    /// 歌詞實際用的字體：沒有特別選時，戰術介面有自己的
+    pub fn face_name(&self) -> &str {
+        match self.font.as_str() {
+            "auto" if self.tactical => "tactical",
+            font => font,
+        }
+    }
+
     pub fn mode(&self) -> Mode {
         match (self.fullscreen, self.island) {
             (true, _) => Mode::Full,

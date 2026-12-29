@@ -236,25 +236,20 @@ mod tests {
         for (code, _, _) in lang::LANGS {
             lang::set(code);
             let view = menu(&Settings::default(), &status, &["island"], true, false);
-            let picture = menu::sample_picture(&bench.painter.text, &view, 0, 1.25);
-            let photo = back(picture.size, |x, y| {
-                let v = |f: f32| ((x * f + y * 0.03).sin() * 100.0 + 128.0) as u8;
-                [v(0.03), v(0.05), v(0.02)]
-            });
-            bench.look(&photo, picture.size);
-            save(
-                &format!("menu-{code}"),
-                picture.size,
-                &bench.render(&photo, &picture),
-            );
-            tactical::set("glass");
-            let picture = menu::sample_picture(&bench.painter.text, &view, 0, 1.25);
-            save(
-                &format!("menu-glass-{code}"),
-                picture.size,
-                &bench.render(&photo, &picture),
-            );
-            tactical::set("tactical");
+            for style in ["tactical", "glass"] {
+                tactical::set(style);
+                let picture = menu::sample_picture(&bench.painter.text, &view, 0, 1.25);
+                let photo = back(picture.size, |x, y| {
+                    let v = |f: f32| ((x * f + y * 0.03).sin() * 100.0 + 128.0) as u8;
+                    [v(0.03), v(0.05), v(0.02)]
+                });
+                bench.look(&photo, picture.size);
+                let name = match style {
+                    "glass" => format!("menu-glass-{code}"),
+                    _ => format!("menu-{code}"),
+                };
+                save(&name, picture.size, &bench.render(&photo, &picture));
+            }
         }
     }
 

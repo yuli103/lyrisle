@@ -533,12 +533,12 @@ fn view(
             switch("alwaysOnTop", s.always_on_top),
         ),
         item(
-            tr(["全螢幕時放封面", "Cover, full screen", "全画面でジャケット"]),
+            tr(["全螢幕時放封面", "Cover, full screen", "全画面ジャケット"]),
             "",
             switch("sideCover", s.side_cover),
         ),
         item(
-            tr(["小視窗也放封面", "Cover, window", "小画面でジャケット"]),
+            tr(["小視窗也放封面", "Cover, window", "小画面ジャケット"]),
             tr([
                 "視窗太小時會自動收起。",
                 "Folds away when the window is too small.",
@@ -547,7 +547,7 @@ fn view(
             switch("windowCover", s.window_cover),
         ),
         item(
-            tr(["其他程式全螢幕時", "Full-screen apps", "全画面アプリ使用中"]),
+            tr(["其他程式全螢幕時", "Full-screen apps", "全画面アプリ中"]),
             "",
             options("otherFullscreen", &OTHERS, &s.other_fullscreen),
         ),

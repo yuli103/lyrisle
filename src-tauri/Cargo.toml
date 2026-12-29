@@ -74,6 +74,10 @@ render = { path = "crates/render", features = ["testing"] }
 version = "0.61"
 features = ["Win32_System_ProcessStatus", "Win32_System_Threading"]
 
+# 歌詞的形狀是逐點算的，要快
+[profile.release.package.render]
+opt-level = 3
+
 [profile.release]
 lto = true
 codegen-units = 1

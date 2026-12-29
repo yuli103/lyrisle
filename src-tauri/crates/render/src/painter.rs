@@ -533,9 +533,15 @@ impl Painter {
         }
 
         self.lines.iter_mut().for_each(|l| l.used = false);
+        self.prepare(&p.texts)?;
         self.glass.begin(view, p.size);
         for t in &p.texts {
-            let i = self.find(t)?;
+            let Some(i) = self.known(t) else { continue };
+            // 看不到的不畫，但形狀留著，馬上就會用到
+            self.lines[i].used = true;
+            if t.paint.opacity <= 0.0 {
+                continue;
+            }
             let (x, y) = (p.place.x * p.scale, p.place.y * p.scale);
             let zoom = p.place.zoom;
             let shift = [x, y, x, y];
@@ -554,25 +560,43 @@ impl Painter {
         self.session(|s| s.front(p))
     }
 
-    /// 形狀算一次就留著，直到畫面上不再出現
-    fn find(&mut self, t: &Text) -> Result<usize> {
-        let known = |l: &Drawn| l.text == t.text && l.style == t.style;
-        let i = match self.lines.iter().position(known) {
-            Some(i) => i,
-            None => {
+    /// 先算好還沒有的形狀，幾句一起算。算一次就留著，直到畫面上不再出現
+    pub fn prepare(&mut self, texts: &[Text]) -> Result<()> {
+        let mut new: Vec<&Text> = Vec::new();
+        for t in texts {
+            let same = |o: &&Text| o.text == t.text && o.style == t.style;
+            if self.known(t).is_none() && !new.iter().any(same) {
+                new.push(t);
+            }
+        }
+        let most = std::thread::available_parallelism().map_or(1, |n| n.get());
+        for some in new.chunks(most) {
+            let drafts = some.iter().map(|t| self.text.draft(&t.text, &t.style));
+            let drafts = drafts.collect::<Result<Vec<_>>>()?;
+            let shapes: Vec<_> = match some.len() {
+                1 => drafts.into_iter().map(|d| d.finish()).collect(),
+                _ => std::thread::scope(|scope| {
+                    let work = drafts.into_iter().map(|d| scope.spawn(|| d.finish()));
+                    let work: Vec<_> = work.collect();
+                    let done = work.into_iter().map(|w| w.join().expect("形狀算不出來"));
+                    done.collect()
+                }),
+            };
+            for (t, shape) in some.iter().zip(shapes) {
                 self.lines.push(Drawn {
                     text: t.text.clone(),
                     style: t.style.clone(),
-                    line: self
-                        .glass
-                        .line(&self.text.shape(&t.text, &t.style)?, t.style.vertical)?,
+                    line: self.glass.line(&shape, t.style.vertical)?,
                     used: true,
                 });
-                self.lines.len() - 1
             }
-        };
-        self.lines[i].used = true;
-        Ok(i)
+        }
+        Ok(())
+    }
+
+    fn known(&self, t: &Text) -> Option<usize> {
+        let same = |l: &Drawn| l.text == t.text && l.style == t.style;
+        self.lines.iter().position(same)
     }
 
     /// 放大 zoom 倍，左上角放在 at；都是縮放前的單位

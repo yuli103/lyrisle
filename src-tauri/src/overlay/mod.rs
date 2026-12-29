@@ -56,8 +56,9 @@ use windows::Win32::{
 
 /// 顯示卡出問題，或這台電腦擷取不到畫面時，隔幾秒再試
 const RETRY: f64 = 5.0;
-/// 滑鼠移動每秒可能通知上千次，兩次重畫之間至少隔這麼久
-const PAUSE: Duration = Duration::from_millis(7);
+/// 滑鼠移動每秒可能通知上千次，兩次重畫之間至少隔這麼久。
+/// 動畫由螢幕更新的速度控制，這裡只要比最快的螢幕還短
+const PAUSE: Duration = Duration::from_millis(4);
 
 pub enum Event {
     Media(Option<Snapshot>),
@@ -749,7 +750,8 @@ struct Leap {
     at: (i32, i32),
     line: String,
     area: Bounds,
-    start: f64,
+    /// 準備好了才開始計時；準備的時間算進去的話，一開始就會跳過一大段
+    start: Option<f64>,
     surface: Surface,
     last: Option<Picture>,
 }
@@ -785,7 +787,7 @@ impl Screen {
         }
         self.watch_behind(glass, now);
         let veiled = old.is_some();
-        let made = self.try_leave(old, line, to, now);
+        let made = self.try_leave(old, line, to);
         match made {
             Ok(leap) => self.leap = leap,
             Err(e) => eprintln!("換樣子的動畫做不出來：{e}"),
@@ -833,7 +835,6 @@ impl Screen {
         old: Option<Leap>,
         line: String,
         to: Bounds,
-        now: f64,
     ) -> windows::core::Result<Option<Leap>> {
         let (Some((painter, shown)), Some(own)) = (&mut self.parts, self.window.bounds()) else {
             return Ok(None);
@@ -874,7 +875,7 @@ impl Screen {
             from,
             line,
             area,
-            start: now,
+            start: None,
             surface,
             last: None,
         };
@@ -903,12 +904,14 @@ impl Screen {
 
     /// 畫換樣子的途中。回傳 false 代表結束了，換自己的視窗畫
     fn try_leap(&mut self, scene: &mut Scene, scale: f32, now: f64) -> windows::core::Result<bool> {
-        let (Some(leap), Some((painter, _)), Some(own)) =
+        let (Some(leap), Some((painter, shown)), Some(own)) =
             (&mut self.leap, &mut self.parts, self.window.bounds())
         else {
             return Ok(false);
         };
-        if now - leap.start >= morph::LENGTH || !self.window.visible() {
+        let begun = Instant::now();
+        let since = leap.start.map(|start| now - start);
+        if since.is_some_and(|s| s >= morph::LENGTH) || !self.window.visible() {
             return Ok(false);
         }
         if !painter.has_art() {
@@ -916,6 +919,13 @@ impl Screen {
         }
         scene.accent = painter.accent;
         let to = scene.picture(&painter.text, (own.width, own.height), scale, false, now);
+        let Some(since) = since else {
+            // 占滿螢幕的字很大，形狀要算一陣子。這時畫面還停在原本的樣子
+            painter.prepare(&to.texts)?;
+            shown.resize((own.width, own.height))?;
+            leap.start = Some(now + begun.elapsed().as_secs_f64());
+            return Ok(true);
+        };
         let line = scene.line();
         let area = leap.area;
         let picture = morph::blend(
@@ -930,7 +940,7 @@ impl Screen {
                 line: &line,
             },
             (area.width, area.height),
-            morph::eased(now - leap.start),
+            morph::eased(since),
             |t| painter.text.measure(&t.text, &t.style).unwrap_or_default(),
         );
         painter.paint(&picture, &leap.surface.target()?)?;

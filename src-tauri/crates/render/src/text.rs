@@ -61,6 +61,33 @@ pub struct Shape {
     pub order: Vec<f32>,
 }
 
+/// 已經排好、畫好，還沒算距離和斜度。後面只剩計算，可以交給別的執行緒
+pub struct Draft {
+    width: u32,
+    height: u32,
+    em: f32,
+    columns: usize,
+    rows: usize,
+    coverage: Vec<f32>,
+    order: Vec<f32>,
+}
+
+impl Draft {
+    /// 最花時間的一步，字越大越久
+    pub fn finish(self) -> Shape {
+        let em = self.em * SCALE as f32;
+        Shape {
+            width: self.width,
+            height: self.height,
+            em: self.em,
+            columns: self.columns as u32,
+            rows: self.rows as u32,
+            field: field(&self.coverage, self.columns, self.rows, em),
+            order: self.order,
+        }
+    }
+}
+
 pub struct Rasterizer {
     fonts: Fonts,
     d2d: ID2D1Factory,
@@ -99,6 +126,10 @@ impl Rasterizer {
     }
 
     pub fn shape(&self, text: &str, style: &Style) -> Result<Shape> {
+        self.draft(text, style).map(Draft::finish)
+    }
+
+    pub fn draft(&self, text: &str, style: &Style) -> Result<Draft> {
         let layout = self.layout(text, style)?;
         let mut box_ = DWRITE_TEXT_METRICS::default();
         unsafe { layout.inner.GetMetrics(&mut box_)? };
@@ -110,14 +141,13 @@ impl Rasterizer {
 
         let coverage = self.draw(&layout, origin, columns, rows)?;
         let order = order(&layout.inner, text, origin, columns, rows)?;
-        let field = field(&coverage, columns, rows, style.size * SCALE as f32);
-        Ok(Shape {
+        Ok(Draft {
             width,
             height,
             em: style.size,
-            columns: columns as u32,
-            rows: rows as u32,
-            field,
+            columns,
+            rows,
+            coverage,
             order,
         })
     }

@@ -495,7 +495,7 @@ impl Scene {
     /// 多久之後要再看一次
     pub fn next_step(&self, now: f64) -> f64 {
         if self.moving(now) {
-            0.008
+            0.0 // 畫好後會等螢幕更新，不用自己等；系統的計時不準，會錯過下一次更新
         } else if self.tracker.playing || self.pressed.is_some() {
             0.030
         } else if self.settings.mode() == Mode::Island {

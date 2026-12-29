@@ -940,6 +940,14 @@ fn the_island_opens_under_the_mouse_and_never_jumps() {
         );
         assert!((r.x + r.w / 2.0 - 390.0).abs() < 0.01, "要一直在正中間");
         assert_eq!(p.frame.unwrap().0.w, r.w);
+        // 按鈕不能比邊框早出現，也不能比邊框晚走
+        if let Some(bar) = p.bar.as_ref().filter(|b| b.opacity > 0.05) {
+            let b = bar.rect;
+            assert!(
+                b.x >= r.x && b.x + b.w <= r.x + r.w && b.y > r.y && r.h > 60.0,
+                "{t} {b:?} {r:?}"
+            );
+        }
         if let Some((w, h)) = last.replace((r.w, r.h)) {
             // 突然變大小就不是動畫了
             let (dw, dh): (f32, f32) = (r.w - w, r.h - h);
@@ -2072,4 +2080,103 @@ fn real_switch() {
             "{name}：底色閃了一下"
         );
     }
+}
+
+/// 放大到全螢幕和縮回來順不順。會真的把主螢幕占滿兩次，大約五秒，所以平常不跑：
+/// cargo test --release --lib real_fullscreen -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_fullscreen() {
+    use super::Screen;
+    use crate::window::{Handlers, Window};
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    use windows::Win32::UI::HiDpi::{
+        SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+
+    let _bench = Bench::new(); // 初始化 COM
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let window = Window::create(move || Handlers {
+        mouse: Box::new(|_| {}),
+        command: Box::new(|_| {}),
+        moved: Box::new(|_| {}),
+        hidden: Box::new(|| {}),
+    })
+    .unwrap();
+    window.place(Layout::Classic, None).unwrap();
+    let small = window.bounds().unwrap();
+    let area = window.here().unwrap().full;
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+    let (sender, events) = mpsc::channel::<super::Event>();
+    let mut screen = Screen::new(window.clone(), fonts, sender);
+    let first = settings(Layout::Classic, false);
+    let mut scene = scene(first, Status::Ok, long_song(&CHINESE));
+    let art = concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png");
+    let art = std::fs::read(art).unwrap();
+    let clock = Instant::now();
+    let now = || START + 16.5 + clock.elapsed().as_secs_f64();
+    // 和程式的主迴圈一樣等待
+    let turn = |screen: &mut Screen, scene: &mut Scene| {
+        let stepped = Instant::now();
+        screen.draw(scene, window.scale(), now());
+        let drawn = stepped.elapsed();
+        let _ = events.recv_timeout(Duration::from_secs_f64(scene.next_step(now())));
+        std::thread::sleep(super::PAUSE.saturating_sub(stepped.elapsed()));
+        drawn.as_secs_f64() * 1000.0
+    };
+    turn(&mut screen, &mut scene);
+    screen.set_art(art);
+    scene.cover = Some(("示範曲".into(), "Demo".into()));
+    window.show();
+    window.raise();
+    let settle = now() + 0.8;
+    while now() < settle {
+        turn(&mut screen, &mut scene);
+    }
+    let mut worst = Vec::new();
+    for (name, full, to) in [("放大", true, area), ("縮小", false, small)] {
+        scene.settings.fullscreen = full;
+        let begin = Instant::now();
+        let line = scene.line();
+        scene.leap();
+        assert!(screen.leave(line, to, false, now()));
+        scene.leaping = true;
+        scene.arriving = Tween::at(0.0);
+        window.put(to).unwrap();
+        let left = begin.elapsed().as_secs_f64() * 1000.0;
+        // 框變寬了多少，0 到 1；一次走太多就是抽幀
+        let part = |screen: &Screen| {
+            let last = screen.leap.as_ref()?.last.as_ref()?;
+            let w = last.frame?.0.w * last.scale;
+            let (a, b) = match full {
+                true => (small.width as f32, to.width as f32),
+                false => (area.width as f32, to.width as f32),
+            };
+            Some((w - a) / (b - a))
+        };
+        let (mut at, mut drawn, mut times, mut steps) = (0.0, Vec::new(), Vec::new(), Vec::new());
+        let mut shown = Instant::now();
+        while scene.leaping {
+            drawn.push(turn(&mut screen, &mut scene));
+            times.push(shown.elapsed().as_secs_f64() * 1000.0);
+            shown = Instant::now();
+            let next = part(&screen).unwrap_or(1.0);
+            steps.push(next - at);
+            at = next;
+        }
+        let end = now() + 0.6;
+        while now() < end {
+            turn(&mut screen, &mut scene);
+        }
+        println!("{name}：準備蓋上去 {left:.0} ms，共 {} 張", times.len());
+        println!("  畫一張花 {drawn:.0?}");
+        println!("  每張隔 {times:.0?}");
+        println!("  每張走 {steps:.3?}");
+        worst.push(steps.iter().fold(0.0f32, |a, b| a.max(*b)));
+    }
+    window.close();
+    assert!(worst.iter().all(|w| *w < 0.15), "有一張跳太遠：{worst:?}");
 }

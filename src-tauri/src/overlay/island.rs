@@ -47,6 +47,8 @@ pub struct Island {
     round: Tween,
     gap: Tween,
     open: Tween,
+    /// 按鈕出現的程度；邊框夠大了才開始
+    buttons: Tween,
     /// 往上收了多少
     tuck: Tween,
     came: Tween,
@@ -62,7 +64,14 @@ pub struct Island {
 impl Island {
     pub fn moving(&self, now: f64) -> bool {
         let tweens = [
-            self.w, self.h, self.round, self.gap, self.open, self.tuck, self.came,
+            self.w,
+            self.h,
+            self.round,
+            self.gap,
+            self.open,
+            self.buttons,
+            self.tuck,
+            self.came,
         ];
         tweens.iter().any(|t| t.moving(now))
     }
@@ -245,9 +254,15 @@ impl Scene {
         };
         let island = &mut self.island;
         if set {
+            // 收起時等按鈕走了，邊框才縮
+            let wait = if !open && island.buttons.get(now) > 0.0 {
+                0.07
+            } else {
+                0.0
+            };
             // 寬高帶一點彈性
-            island.w.follow(w, now, 0.0, 0.5);
-            island.h.follow(h, now, 0.0, 0.5);
+            island.w.follow(w, now, wait, 0.5);
+            island.h.follow(h, now, wait, 0.5);
             island.round.go(round, now, 0.3);
             island.gap.go(gap, now, 0.3);
             island
@@ -262,7 +277,13 @@ impl Scene {
             island.tuck = Tween::at(hidden as u8 as f32);
         }
         island.set = true;
+        let (full_w, full_h) = (w, h);
         let (w, h) = (island.w.get(now), island.h.get(now));
+        if !open {
+            island.buttons.go(0.0, now, 0.1);
+        } else if w >= (bar.rect.w + 8.0).min(full_w - 1.0) && h >= full_h * 0.94 {
+            island.buttons.go(1.0, now, 0.24);
+        }
         let up = (island.gap.get(now) + h - peek) * island.tuck.get(now);
         let rect = Rect::new((cw - w) / 2.0, island.gap.get(now) - up, w, h);
         island.rect = rect;
@@ -381,7 +402,7 @@ impl Scene {
         } else {
             self.toolbar = Toolbar::default();
         }
-        let controls = ((shown - 0.35) / 0.65).clamp(0.0, 1.0);
+        let controls = self.island.buttons.get(now);
         let bar = self.bar(now, controls, (1.0 - controls) * 10.0);
         let bar = bar.map(|b| crate::render::painter::Bar {
             fill: 0.0,

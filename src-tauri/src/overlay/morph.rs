@@ -1,10 +1,7 @@
 //! 換樣子的途中：從一張畫面連續地變成另一張。底色的框、封面和正在唱的那句會移動、縮放過去，
 //! 其他的字跟著框走，舊的先離開，新的再進來。
 
-use crate::render::{
-    painter::{Art, Bar, Mark, Picture, Place, Rect, Text},
-    tween::Tween,
-};
+use crate::render::painter::{Art, Bar, Mark, Picture, Place, Rect, Text};
 
 pub const LENGTH: f64 = 0.62;
 
@@ -52,11 +49,11 @@ impl Shot<'_> {
     }
 }
 
-/// 走了多少，0 到 1；一開始快，慢慢停下來
+/// 走了多少，0 到 1；慢慢起步，再慢慢停下來。占滿螢幕時移動的距離很長，
+/// 一開始就全速的話，前幾張之間會差太多，看起來像掉了幾張
 pub fn eased(since: f64) -> f32 {
-    let mut k = Tween::default();
-    k.go(1.0, 0.0, LENGTH);
-    k.get(since)
+    let x = (since / LENGTH).clamp(0.0, 1.0);
+    (1.0 - (1.0 - x.powf(1.5)).powi(3)) as f32
 }
 
 fn carried(text: &Text, place: &Place, px: (f32, f32), fade: f32) -> Text {
@@ -190,6 +187,11 @@ pub fn blend(
         line.paint.clip = [0.0, 0.0, f32::MAX, f32::MAX];
         line.paint.fade = [0.0; 4];
         frost(line, plain, &mut texts);
+        // 到了要用自己的大小畫，形狀先留著
+        let mut own = y.clone();
+        own.paint.opacity = 0.0;
+        own.paint.glass = false;
+        texts.push(own);
     }
     let zoomed = |art: &Art, place: &Place, own: f32| {
         let place = Place {

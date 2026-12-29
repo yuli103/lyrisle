@@ -85,8 +85,8 @@ pub struct Settings {
     pub island_shape: String,
     /// 往上隱藏：never、idle 沒有歌詞時、always 滑鼠碰到上緣才出現
     pub island_hide: String,
-    /// 聖誕飄雪、積雪和雪人
-    pub snow: bool,
+    /// 戰術介面：編號、角框、斜紋和時間軸
+    pub tactical: bool,
     /// 永遠在其他視窗的上面
     pub always_on_top: bool,
     /// 歌詞旁邊的小字：中文翻譯、羅馬拼音
@@ -127,7 +127,7 @@ impl Default for Settings {
             island_style: "black".into(),
             island_shape: "pill".into(),
             island_hide: "idle".into(),
-            snow: false,
+            tactical: true,
             always_on_top: true,
             translation: true,
             roman: false,

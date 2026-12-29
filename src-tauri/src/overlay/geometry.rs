@@ -638,25 +638,6 @@ impl View {
         })
     }
 
-    /// 雪人的中心和高度，站在歌詞比較少的角落；太矮就不放
-    pub fn snowman(&self) -> Option<(f32, f32)> {
-        let (w, h) = (self.w, self.h);
-        let size = match self.full {
-            true => w.min(h) * 0.23,
-            false => (h * 0.38).min(w * 0.3).min(110.0),
-        };
-        if h < 110.0 || size < 34.0 {
-            return None;
-        }
-        let x = match (self.vertical, self.full) {
-            // 直式的歌詞從右邊開始，左邊比較空
-            (true, true) if self.side && !self.above() => w * 0.41,
-            (true, _) => (w * 0.1).max(size * 0.5),
-            (false, _) => (w * 0.92).min(w - size * 0.55),
-        };
-        Some((x, size))
-    }
-
     pub fn grip(&self) -> Rect {
         if self.full || self.island {
             return Rect::default();

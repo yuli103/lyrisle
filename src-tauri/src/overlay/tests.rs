@@ -889,15 +889,16 @@ fn a_still_picture_is_not_drawn_again() {
     at(0.0);
     at(1.0);
     assert_eq!(at(3.0), at(4.0));
-    // 飄雪也一樣：雪花停下來，積好的雪和雪人還在
-    s.settings.snow = true;
+    // 簡潔和戰術介面切換後也一樣
+    assert!(!at(4.0).decor.is_empty());
+    s.settings.tactical = false;
     let mut at = |t: f64| s.picture(&bench.painter.text, (900, 300), 1.0, false, START + t);
     for i in 0..80 {
         at(5.0 + i as f64 * 0.1);
     }
     let still = at(20.0);
     assert_eq!(still, at(21.0));
-    assert!(!still.snow.is_empty());
+    assert!(still.decor.is_empty() && !still.sharp);
 }
 
 fn island(change: impl Fn(&mut Settings)) -> Settings {
@@ -1032,18 +1033,18 @@ fn previews_of_the_island() {
     let bench = &mut Bench::new();
     let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
     bench.painter.set_art(&cover);
-    for (name, style, shape, hover, snow) in [
-        ("rest", "black", "pill", false, false),
-        ("open", "black", "pill", true, false),
-        ("snow", "black", "pill", true, true),
-        ("clear", "clear", "round", true, false),
-        ("cover", "cover", "notch", true, false),
-        ("notch", "black", "notch", false, false),
-        ("none", "none", "pill", false, false),
+    for (name, style, shape, hover, tactical) in [
+        ("rest", "black", "pill", false, true),
+        ("open", "black", "pill", true, true),
+        ("plain", "black", "pill", true, false),
+        ("clear", "clear", "round", true, true),
+        ("cover", "cover", "notch", true, true),
+        ("notch", "black", "notch", false, true),
+        ("none", "none", "pill", false, true),
     ] {
         let s = island(|s| {
             (s.island_style, s.island_shape) = (style.into(), shape.into());
-            (s.snow, s.roman) = (snow, true);
+            (s.tactical, s.roman) = (tactical, true);
         });
         let mut s = scene(s, Status::Ok, noted());
         s.cover = Some(("示範曲".into(), "Demo".into()));
@@ -1391,47 +1392,7 @@ fn changing_the_size_grows_from_the_old_size() {
 }
 
 #[test]
-fn the_snowman_follows_the_song_and_melts_for_the_next() {
-    use super::snow::{Ground, Snow};
-    use crate::render::painter::Rect;
-    let ground = Ground {
-        area: Rect::new(0.0, 0.0, 1920.0, 1080.0),
-        grow: 1.6,
-        taper: false,
-        art: None,
-        man: Some((1700.0, 230.0)),
-    };
-    let mut snow = Snow::default();
-    // 沒有雪花的時候，剩下的就是地上的雪和雪人
-    let mut parts = |song: &str, done: f32, from: f64| {
-        for i in 0..400 {
-            snow.step(true, false, song, done, from + i as f64 * 0.01);
-        }
-        let now = from + 4.0;
-        let marks = snow.sheet(&ground, 1.0, now).map_or(0, |s| s.marks.len());
-        (marks, snow.level(now))
-    };
-    let mut last = (0, 0.0);
-    for (i, done) in [0.0, 0.2, 0.5, 0.7, 0.8, 0.87, 0.97]
-        .into_iter()
-        .enumerate()
-    {
-        let now = parts("第一首", done, i as f64 * 10.0);
-        assert!(
-            now.0 >= last.0 && now.1 >= last.1,
-            "{done}：{last:?} {now:?}"
-        );
-        assert!(done == 0.0 || now != last, "{done} 沒有進展");
-        last = now;
-    }
-    // 結束前就要堆好
-    assert_eq!(parts("第一首", 1.0, 80.0), last);
-    let fresh = parts("第二首", 0.0, 100.0);
-    assert!(fresh.0 < last.0 && fresh.1 < 0.05, "{fresh:?}");
-}
-
-#[test]
-fn previews_of_snow() {
+fn previews_of_the_tactical_look() {
     let bench = &mut Bench::new();
     let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
     bench.painter.set_art(&cover);
@@ -1473,7 +1434,7 @@ fn previews_of_snow() {
         ),
     ] {
         let s = Settings {
-            snow: true,
+            tactical: true,
             fullscreen: full,
             side_cover: side,
             ..settings(layout, css.0 == 340)
@@ -1499,7 +1460,7 @@ fn previews_of_snow() {
             let now = START + t - 8.0 + i as f64 * 0.1;
             s.picture(&bench.painter.text, css, 1.0, false, now);
         }
-        shot(bench, &mut s, &format!("snow-{name}"), css, 1.0, t);
+        shot(bench, &mut s, &format!("tactical-{name}"), css, 1.0, t);
     }
 }
 
@@ -1603,7 +1564,7 @@ fn showcase() {
     // [名稱, 設定, 歌詞, 大小, 縮放, 秒, 滑鼠, 燈, 只留上面幾列]
     for (name, s, lines, css, scale, t, mouse, lights, rows) in [
         (
-            "night-horizontal",
+            "tactical-horizontal",
             kai,
             demo::lines(),
             (900, 300),
@@ -1614,7 +1575,7 @@ fn showcase() {
             375,
         ),
         (
-            "night-vertical",
+            "tactical-vertical",
             tate,
             japanese(),
             (340, 500),
@@ -1625,7 +1586,7 @@ fn showcase() {
             625,
         ),
         (
-            "night-island-rest",
+            "tactical-island-rest",
             island.clone(),
             noted(),
             CANVAS,
@@ -1636,7 +1597,7 @@ fn showcase() {
             230,
         ),
         (
-            "night-island-open",
+            "tactical-island-open",
             island,
             noted(),
             CANVAS,
@@ -1647,13 +1608,27 @@ fn showcase() {
             230,
         ),
         (
-            "night-fullscreen",
-            full,
+            "tactical-fullscreen",
+            full.clone(),
             long_song(&CHINESE),
             (1920, 1080),
             1.0 / 1.2,
             18.5,
             Some((900.0, 500.0)),
+            desk,
+            900,
+        ),
+        (
+            "tactical-tate",
+            Settings {
+                layout: Layout::Mincho,
+                ..full
+            },
+            long_song(&JAPANESE),
+            (1920, 1080),
+            1.0 / 1.2,
+            18.5,
+            None,
             desk,
             900,
         ),
@@ -1769,10 +1744,10 @@ fn real_window() {
         (t[2].dwLowDateTime as f64 + t[3].dwLowDateTime as f64) / 1e7
     };
     let mut start = START;
-    for (material, snow) in [("plain", false), ("plain", true), ("glass", false)] {
+    for (material, tactical) in [("plain", false), ("plain", true), ("glass", true)] {
         let s = Settings {
             material: material.into(),
-            snow,
+            tactical,
             ..settings(Layout::Classic, true)
         };
         let mut scene = scene(s, Status::Ok, demo::lines());
@@ -1801,7 +1776,7 @@ fn real_window() {
         let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
         unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &mut memory, size).unwrap() };
         let megabytes = memory.WorkingSetSize as f64 / 1e6;
-        println!("{material}，飄雪 {snow}: CPU {share:.2}%，記憶體 {megabytes:.0} MB");
+        println!("{material}，戰術介面 {tactical}: CPU {share:.2}%，記憶體 {megabytes:.0} MB");
         assert_eq!(screen.hidden, material == "glass");
         assert_eq!(screen.capture.is_some(), material == "glass");
         assert_eq!(window.set_hidden_from_capture(material == "glass"), true);

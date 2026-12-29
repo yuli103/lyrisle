@@ -16,7 +16,7 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 </div>
 
-<img src="images/night-fullscreen.png" alt="全画面の歌詞。左にジャケット、右に順に光る歌詞" width="100%">
+<img src="images/tactical-fullscreen.png" alt="全画面の歌詞。左にジャケット、右に順に光る歌詞" width="100%">
 
 ## 一文字ずつ光る、縦書きと横書き
 
@@ -24,7 +24,7 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 | 横書き | 縦書き |
 |:---:|:---:|
-| <img src="images/night-horizontal.png" alt="横書き" width="560"> | <img src="images/night-vertical.png" alt="縦書き" width="210"> |
+| <img src="images/tactical-horizontal.png" alt="横書き" width="560"> | <img src="images/tactical-vertical.png" alt="縦書き" width="210"> |
 
 ## アイランド表示で、今の一行だけ
 
@@ -32,7 +32,7 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 | ふだん | マウスを乗せたとき |
 |:---:|:---:|
-| <img src="images/night-island-rest.png" alt="ふだん" width="400"> | <img src="images/night-island-open.png" alt="マウスを乗せたとき" width="400"> |
+| <img src="images/tactical-island-rest.png" alt="ふだん" width="400"> | <img src="images/tactical-island-open.png" alt="マウスを乗せたとき" width="400"> |
 
 ## 作業のじゃまをしません
 
@@ -42,13 +42,13 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 フォント、文字サイズ、色、質感、歌詞のタイミングを変えられ、すぐに反映されます。一部の曲では中国語訳とローマ字も表示できます（中国語訳は、日本語表示では最初はオフです）。画面表示は日本語、English、繁體中文に対応しています。
 
-<img src="images/settings-ja.png" alt="設定の外観ページ" width="440">
+<img src="images/tactical-settings-ja.png" alt="設定の外観ページ" width="440">
 
-## クリスマスの雪
+## タクティカル表示
 
-雪が地面やジャケット、文字に積もり、曲が進むにつれて雪だるまができていきます。設定の「外観」でオンにできます。
+枠、番号、斜線、タイムラインで、歌詞の画面を端末のように見せます。タイムラインの目盛りは、一つひとつが歌詞の一行です。シンプルにしたいときは、設定の「外観」でオフにできます。
 
-<img src="images/snow.png" alt="クリスマスの雪と完成した雪だるま" width="100%">
+<img src="images/tactical-tate.png" alt="枠付きのジャケットとタイムラインを表示した全画面の歌詞" width="100%">
 
 <sub>画像はアプリが描画したもので、デモ用の曲、歌詞、背景を使っています。</sub>
 

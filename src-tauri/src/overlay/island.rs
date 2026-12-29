@@ -3,7 +3,7 @@
 use super::{
     geometry::{Toolbar, View, ROUND},
     scene::{message, ripple, song, Scene},
-    snow::flakes,
+    tactical::wings,
 };
 use crate::render::{
     fonts::face,
@@ -389,24 +389,15 @@ impl Scene {
             ..b
         });
 
-        let falling = self.snow.falling(now);
-        let snow = (falling > 0.0).then(|| {
-            // 圓角外面的不畫
-            let inside = |x: f32, y: f32| {
-                let dx = (frame.x + radius - x)
-                    .max(x - frame.x - frame.w + radius)
-                    .max(0.0);
-                let dy = (frame.y + radius - y)
-                    .max(y - frame.y - frame.h + radius)
-                    .max(0.0);
-                dx.hypot(dy) < radius - 1.5
-            };
-            let count = (rect.w * rect.h / 900.0).clamp(10.0, 60.0) as usize;
-            Sheet {
-                clip: frame,
-                opacity: 1.0,
-                marks: flakes(rect, count, 0.7, now, falling * 0.8, inside),
-            }
+        let there = self.tactical.there(now);
+        let decor = (there > 0.0).then(|| Sheet {
+            clip: frame,
+            opacity: 1.0,
+            marks: wings(
+                &Rect::new(rect.x, rect.y, rect.w, a.1 + HIGH * 2.0),
+                color,
+                there,
+            ),
         });
         Picture {
             size,
@@ -419,7 +410,7 @@ impl Scene {
             frame: Some((frame, radius)),
             radius: 14.0,
             opacity: 1.0,
-            snow: snow.into_iter().collect(),
+            decor: decor.into_iter().collect(),
             texts,
             bar,
             ..Default::default()

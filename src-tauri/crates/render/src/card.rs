@@ -334,7 +334,8 @@ fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
         // 出現和離開時稍微縮放，不是只有淡入淡出
         place: from_middle(m.size, s, 0.94 + 0.06 * m.card),
         frame: None,
-        snow: Vec::new(),
+        decor: Vec::new(),
+        sharp: false,
         backdrop: 0.0,
         refract: false,
         corners: (0.7, 5.0),

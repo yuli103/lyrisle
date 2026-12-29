@@ -401,9 +401,9 @@ fn view(
     ));
 
     looks.push(item(
-        tr(["聖誕飄雪", "Christmas snow", "クリスマスの雪"]),
-        tr(["雪會積在底部、封面和字上，並隨著歌曲堆出雪人。靈動島只飄雪。", "Snow settles on the ground, the cover and the text, and a snowman is built as the song plays. In island mode it only falls.", "雪が下端、ジャケット、文字に積もり、曲が進むと雪だるまができます。アイランド表示では降るだけです。"]),
-        switch("snow", s.snow),
+        tr(["戰術介面", "Tactical look", "タクティカル表示"]),
+        tr(["用角框、編號和時間軸標出歌曲與正在唱的那句。關掉就是簡潔的樣子。", "Frames, numbers and a timeline mark the song and the current line. Turn it off for a plain look.", "枠、番号、タイムラインで曲と今の一行を示します。オフにするとシンプルな表示になります。"]),
+        switch("tactical", s.tactical),
     ));
 
     let island = vec![
@@ -705,7 +705,7 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "snow",
+                "tactical",
                 "translation",
                 "roman",
                 "findLyrics",

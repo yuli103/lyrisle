@@ -41,8 +41,6 @@ struct Uniforms {
     shadow: f32,
     wave: [f32; 2],
     upright: f32,
-    /// 積雪：多厚；其餘補滿四個一組
-    snow: [f32; 4],
 }
 
 /// 已經放進顯示卡的一句歌詞
@@ -76,8 +74,6 @@ pub struct Paint {
     pub dim: f32,
     pub stroke: f32,
     pub shadow: f32,
-    /// 筆畫上積的雪有多厚，以字級為單位
-    pub snow: f32,
 }
 
 impl Default for Paint {
@@ -96,7 +92,6 @@ impl Default for Paint {
             dim: 0.0,
             stroke: 0.06,
             shadow: 0.6,
-            snow: 0.0,
         }
     }
 }
@@ -450,7 +445,6 @@ impl Glass {
             shadow: paint.shadow,
             wave: paint.wave,
             upright: line.vertical as u8 as f32,
-            snow: [paint.snow, 0.0, 0.0, 0.0],
         };
         unsafe {
             let context = &self.gpu.context;

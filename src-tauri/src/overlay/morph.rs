@@ -2,7 +2,7 @@
 //! 其他的字跟著框走，舊的先離開，新的再進來。
 
 use crate::render::{
-    painter::{Art, Bar, Picture, Place, Rect, Text},
+    painter::{Art, Bar, Mark, Picture, Place, Rect, Text},
     tween::Tween,
 };
 
@@ -184,7 +184,6 @@ pub fn blend(
         line.paint.opacity = mix(x.paint.opacity, y.paint.opacity);
         line.paint.stroke = mix(x.paint.stroke, y.paint.stroke);
         line.paint.shadow = mix(x.paint.shadow, y.paint.shadow);
-        line.paint.snow = mix(x.paint.snow, y.paint.snow);
         line.paint.ground = std::array::from_fn(|i| mix(x.paint.ground[i], y.paint.ground[i]));
         line.paint.panel = mix(x.paint.panel, y.paint.panel);
         line.paint.glass = x.paint.glass;
@@ -221,14 +220,23 @@ pub fn blend(
         (None, Some(y)) => Some(zoomed(y, &place_b, enter)),
         _ => None,
     };
-    let mut snow = Vec::new();
-    for (sheets, place, share) in [(&from.snow, &place_a, 1.0 - k), (&to.snow, &place_b, enter)] {
+    // 字不會跟著縮放，途中先收掉；線條和色塊跟著框走
+    let mut decor = Vec::new();
+    for (sheets, place, share, words) in [
+        (&from.decor, &place_a, 1.0 - k, 1.0 - k * 3.0),
+        (&to.decor, &place_b, enter, k * 3.0 - 2.0),
+    ] {
         for sheet in sheets {
             let mut sheet = sheet.clone();
-            sheet.marks.iter_mut().for_each(|m| m.put(place));
+            for m in &mut sheet.marks {
+                m.put(place);
+                if matches!(m, Mark::Word { .. }) {
+                    m.fade(words.max(0.0));
+                }
+            }
             sheet.clip = frame;
             sheet.opacity *= share;
-            snow.push(sheet);
+            decor.push(sheet);
         }
     }
     // 工具列和角框很快淡掉，不是突然不見；新的到了才進來
@@ -252,7 +260,8 @@ pub fn blend(
         radius,
         art,
         past: to.past,
-        snow,
+        decor,
+        sharp: to.sharp,
         texts,
         bar,
         corners: (from.corners.0 * from.opacity * controls, from.corners.1),

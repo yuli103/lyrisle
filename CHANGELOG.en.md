@@ -4,6 +4,8 @@ English notes start with the first version that has an English interface. Earlie
 
 ## Unreleased
 
+- New tactical look: frames, numbers, hazard stripes and a timeline mark the song and the current line in the small window, island mode and full screen. It is on by default. Turn it off in Settings under Appearance for a plain look.
+- Removed Christmas snow.
 - When lyrics are missing or wrong, you can search for them yourself. Open Find or import lyrics from the tray menu or the Lyrics page in Settings. The one you pick is used right away and remembered for that song.
 - You can import your own LRC files. When two lines share a time, the second is treated as the translation.
 - The installer now includes the full license texts of the Rust packages it uses, in the `licenses` folder where the app is installed.

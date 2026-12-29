@@ -149,7 +149,7 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
     match name {
         "fullscreen" => set_fullscreen(app, !state.settings().fullscreen),
         "island" => toggle_island(app),
-        "snow" => drop(update(app, |s| s.snow = !s.snow)),
+        "tactical" => drop(update(app, |s| s.tactical = !s.tactical)),
         "exitFullscreen" => set_fullscreen(app, false),
         "alwaysOnTop" => {
             let next = update(app, |s| s.always_on_top = !s.always_on_top);

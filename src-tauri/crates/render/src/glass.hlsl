@@ -19,7 +19,6 @@ cbuffer Line : register(b0) {
     float shadow;    // 一般樣式：陰影的濃度
     float2 wave;     // 水波：流到哪裡、起伏幾個字
     float upright;   // 直式，前緣是橫的
-    float4 snow;     // 積雪：多厚，以字級為單位
 };
 Texture2D Field : register(t0);
 Texture2D<float> Order : register(t1);
@@ -58,24 +57,6 @@ float reached(Point p) {
     return progress + rise * wave.y - order(p.uv);
 }
 
-// 積在筆畫上緣的雪。只積在上面沒有其他筆畫擋住的地方，字才看得清楚
-float4 snowed(Point p, float4 under) {
-    if (snow.x <= 0) return under;
-    float2 step = float2(0, em) / rect.zw;
-    float along = p.uv.x * rect.z / em;
-    float deep = snow.x * (0.72 + 0.28 * sin(along * 11) * sin(along * 4.3 + 1));
-    float own = Field.Sample(Smooth, p.uv).r;
-    float below = 0;
-    for (int i = 1; i <= 4; i++)
-        below = max(below, Field.Sample(Smooth, p.uv + step * deep * i / 4).r);
-    // 往下蓋住一點筆畫，才像積在上面，不是浮著
-    float rim = own * (1 - Field.Sample(Smooth, p.uv - step * deep * 0.5).r);
-    float open = smoothstep(0.56, 0.7, Field.Sample(Smooth, p.uv - step * 0.16).a);
-    float cover = saturate(max(below * (1 - own), rim)) * open;
-    float3 color = lerp(float3(0.97, 0.985, 1), float3(0.76, 0.84, 0.94), saturate(rim * 0.8));
-    return under * (1 - cover) + float4(color, 1) * cover * tint.a * inside(p.at.xy);
-}
-
 float4 plain(Point p) : SV_Target {
     float4 field = Field.Sample(Smooth, p.uv);
     float away = (field.a * 2 - 1) * reach; // 以字級為單位
@@ -92,7 +73,7 @@ float4 plain(Point p) : SV_Target {
     color = lerp(color, 1, crest * 0.6);
     float cover = field.r;
     float4 result = float4(color * cover + panel.rgb * back * (1 - cover), cover + back * (1 - cover));
-    return snowed(p, result * tint.a * inside(p.at.xy));
+    return result * tint.a * inside(p.at.xy);
 }
 
 // 整塊的玻璃面板：後面的畫面轉成灰階並模糊，邊緣像鏡片一樣把裡面的畫面往外拉。
@@ -140,7 +121,7 @@ float4 pixel(Point p) : SV_Target {
     float away = Field.Sample(Smooth, p.uv - float2(0, em * 0.035) / rect.zw).a * 2 - 1;
     float shade = saturate(1 - max(away, 0));
     shade = shade * shade * shade * lerp(lerp(0.45, 0.30, lifted), lerp(0.45, 0.80, light), sung);
-    if (cover + shade < 0.004) return snowed(p, 0);
+    if (cover + shade < 0.004) return 0;
 
     // 三種色光折射的程度不同，邊緣才有色散
     float2 bend = -slope * em * 0.42;
@@ -166,5 +147,5 @@ float4 pixel(Point p) : SV_Target {
 
     float alpha = cover + shade * (1 - cover);
     float3 result = saturate(color) * cover + float3(0.02, 0.03, 0.05) * shade * (1 - cover);
-    return snowed(p, float4(result, alpha) * tint.a * inside(p.at.xy));
+    return float4(result, alpha) * tint.a * inside(p.at.xy);
 }

@@ -5,15 +5,15 @@ use super::{
     geometry::{Tool, Toolbar, Values, View, ROUND},
     island::Island,
     morph::frost,
-    snow::{Ground, Snow},
     stage::{progress, Extent, Plan, Row, Stage},
+    tactical::{self, Tactical, Target},
 };
 use crate::{
     render::{
         fonts::{face, Face},
         glass::Paint,
         lang::{self, tr, Lang},
-        painter::{label_style, Art, Bar, Button, Label, Picture, Place, Rect, Text},
+        painter::{label_style, Art, Bar, Button, Label, Picture, Place, Rect, Sheet, Text},
         text::{widen, Rasterizer, Style},
         tween::Tween,
     },
@@ -45,9 +45,6 @@ const FOLD: f64 = 0.4;
 /// 翻譯和讀音的字級，以及和歌詞的距離，都以歌詞的字級為單位
 const NOTE: f32 = 0.5;
 const NOTE_GAP: f32 = 0.08;
-/// 積在歌詞上的雪最厚多少，以字級為單位
-const SNOW: f32 = 0.085;
-
 pub struct Scene {
     pub settings: Settings,
     /// 這首歌另外提前幾秒，加在設定的上面
@@ -106,7 +103,7 @@ pub struct Scene {
     /// 每個按鈕亮起、按下的程度
     lights: Vec<(Tool, Tween, Tween)>,
     pub(super) island: Island,
-    pub(super) snow: Snow,
+    pub(super) tactical: Tactical,
     /// 招呼的內容和開始的時間
     greeting: Option<(String, f64)>,
     greeted: Tween,
@@ -226,7 +223,7 @@ impl Scene {
             regrouped: Tween::at(1.0),
             lights: Vec::new(),
             island: Island::default(),
-            snow: Snow::default(),
+            tactical: Tactical::default(),
             greeting: None,
             greeted: Tween::default(),
             fold: Tween::default(),
@@ -488,7 +485,7 @@ impl Scene {
                 .lights
                 .iter()
                 .any(|l| l.1.moving(now) || l.2.moving(now))
-            || self.snow.moving(now)
+            || self.tactical.moving(now)
             || match self.settings.mode() {
                 Mode::Island => self.island.moving(now),
                 _ => self.stage.moving(now),
@@ -499,8 +496,6 @@ impl Scene {
     pub fn next_step(&self, now: f64) -> f64 {
         if self.moving(now) {
             0.008
-        } else if self.snow.falling(now) > 0.0 {
-            0.016
         } else if self.tracker.playing || self.pressed.is_some() {
             0.030
         } else if self.settings.mode() == Mode::Island {
@@ -815,14 +810,7 @@ impl Scene {
     ) -> Picture {
         let song = self.tracker.track.as_ref();
         let song = song.map_or(String::new(), |t| format!("{}|{}", t.title, t.artist));
-        let duration = self.tracker.duration();
-        let done = match duration > 0.0 {
-            true => (self.position(now) / duration) as f32,
-            false => 0.0,
-        };
-        let playing = self.tracker.playing;
-        self.snow
-            .step(self.settings.snow, playing, &song, done, now);
+        self.tactical.step(self.settings.tactical, &song, now);
         let island = self.settings.mode() == Mode::Island;
         let mut picture = match island {
             true => self.island(text, size, scale, now),
@@ -846,7 +834,7 @@ impl Scene {
             };
             picture.opacity *= k;
             picture.texts.iter_mut().for_each(|t| t.paint.opacity *= k);
-            picture.snow.iter_mut().for_each(|s| s.opacity *= k);
+            picture.decor.iter_mut().for_each(|s| s.opacity *= k);
             picture.art.iter_mut().for_each(|a| a.opacity *= k);
         }
         picture
@@ -882,6 +870,7 @@ impl Scene {
         };
 
         let mut texts = Vec::new();
+        let mut targets = Vec::new();
         let lines = opacity * (1.0 - self.covered.get(now)) * (1.0 - greeted);
         if lines > 0.0 {
             self.lines(
@@ -890,11 +879,11 @@ impl Scene {
                     glass,
                     panel: if refract { 0.0 } else { base.panel },
                     opacity: lines,
-                    snow: self.snow.level(now) * SNOW,
                     ..base
                 },
                 now,
                 &mut texts,
+                &mut targets,
             );
             let came = self.came.get(now);
             let paint = Paint {
@@ -979,26 +968,7 @@ impl Scene {
             }
             texts.extend(titles.iter().map(|t| move_by(t, 1.0 - k, k)));
         }
-        let ground = Ground {
-            area: Rect::new(
-                0.0,
-                0.0,
-                self.view.w,
-                // 工具列一直都在的時候，雪積在它的上面
-                if self.view.unlocked && !self.view.bar_on_hover() {
-                    self.toolbar.rect.y
-                } else {
-                    self.view.h
-                },
-            ),
-            grow: self.view.grow().sqrt(),
-            taper: !self.view.full,
-            art: art.filter(|a| a.opacity > 0.3).map(|a| a.rect),
-            man: self.view.snowman(),
-        };
-        let snow = self
-            .snow
-            .sheet(&ground, if self.view.full { 1.0 } else { opacity }, now);
+        let decor = self.decor(text, art, &targets, opacity, now);
         let arriving = self.arriving.get(now);
         let shown = self.bar.get(now) * arriving;
         // 工具列從下緣滑上來
@@ -1022,17 +992,70 @@ impl Scene {
             panel: self.panel.get(now),
             backdrop: self.backdrop.get(now),
             refract,
-            radius: self.view.radius(),
+            radius: match self.settings.tactical {
+                true => 0.0,
+                false => self.view.radius(),
+            },
             // 占滿螢幕時背景一直都在，只有歌詞淡出
             opacity: if self.view.full { 1.0 } else { opacity },
             corners: (self.corners.get(now) * arriving, self.inset.get(now)),
             art,
             past: self.turned.get(now),
-            snow: snow.into_iter().collect(),
+            sharp: self.settings.tactical,
+            decor: decor.into_iter().collect(),
             texts,
             bar,
             ..Default::default()
         }
+    }
+
+    /// 戰術介面的線條和編號
+    fn decor(
+        &self,
+        text: &Rasterizer,
+        art: Option<Art>,
+        targets: &[Target],
+        opacity: f32,
+        now: f64,
+    ) -> Option<Sheet> {
+        let view = &self.view;
+        // 間奏的圓點不算一句
+        let sung = self.stage.rows.iter().filter(|r| !r.line.rest);
+        let starts: Vec<f64> = sung.map(|r| r.line.time).collect();
+        let current = self.stage.current.map_or(0, |i| {
+            let past = self.stage.rows.iter().take(i + 1);
+            past.filter(|r| !r.line.rest).count()
+        });
+        let panel = tactical::Panel {
+            w: view.w,
+            h: view.h,
+            full: view.full,
+            vertical: view.vertical,
+            grow: view.grow(),
+            solid: self.panel.get(now),
+            floor: match view.unlocked && !view.bar_on_hover() {
+                true => self.toolbar.rect.y,
+                false => view.h,
+            },
+            stage: view.stage(),
+            art: art.filter(|a| a.opacity > 0.3).map(|a| a.rect),
+            under: match view.credit(view.side_panel()) {
+                plan if plan.below && plan.title => plan.gap,
+                _ => 0.0,
+            },
+            targets,
+            color: self.ink.map(|c| c.get(now)),
+            playing: self.tracker.playing,
+            time: (self.position(now), self.tracker.duration()),
+            line: (current, starts.len()),
+            starts: &starts,
+            pixel: 1.0 / self.scale,
+        };
+        // 占滿螢幕時底色一直都在，只有歌詞淡出
+        let opacity = if view.full { 1.0 } else { opacity };
+        self.tactical.sheet(&panel, opacity, now, &|words, style| {
+            text.measure(words, style).unwrap_or_default()
+        })
     }
 
     /// 沿著捲動方向移動，正的是還沒到
@@ -1045,7 +1068,14 @@ impl Scene {
         }
     }
 
-    fn lines(&mut self, text: &Rasterizer, base: &Paint, now: f64, out: &mut Vec<Text>) {
+    fn lines(
+        &mut self,
+        text: &Rasterizer,
+        base: &Paint,
+        now: f64,
+        out: &mut Vec<Text>,
+        targets: &mut Vec<Target>,
+    ) {
         let (v, s) = (self.view.vertical, self.scale);
         let sides = |r: Rect| [r.x, r.y, r.x + r.w, r.y + r.h].map(|c| c * s);
         let [left, top, right, bottom] = sides(self.area(now));
@@ -1102,6 +1132,12 @@ impl Scene {
                 )
             };
             let focus = row.focus.get(now);
+            if focus > 0.0 && !row.line.rest {
+                targets.push(Target {
+                    rect: Rect::new(at.0 / s, at.1 / s, size.main.0 * k / s, size.main.1 * k / s),
+                    focus: focus * opacity * base.opacity,
+                });
+            }
             let full = row.text.chars().count() as f32 + 1.0;
             let sung = if focus <= 0.0 {
                 0.0
@@ -1132,7 +1168,6 @@ impl Scene {
                         opacity: base.opacity * opacity * 0.78,
                         progress: row.note.chars().count() as f32 + 1.0,
                         scale: k,
-                        snow: 0.0,
                         ..base
                     },
                 });
@@ -1212,7 +1247,11 @@ impl Scene {
             }
         }
         let s = self.scale;
-        let room = if plan.below {
+        // 戰術介面的歌名和封面的左緣對齊
+        let flush = self.settings.tactical && panel.is_some() && plan.below && plan.art > 0.0;
+        let room = if flush {
+            plan.art
+        } else if plan.below {
             area.w
         } else {
             area.w - plan.art - plan.gap
@@ -1266,7 +1305,9 @@ impl Scene {
             )
         };
         for ((words, style, alpha), (w, h)) in parts.into_iter().zip(sizes) {
-            let left = if plan.below {
+            let left = if flush {
+                x
+            } else if plan.below {
                 area.x + (area.w - w) / 2.0
             } else {
                 x + plan.art + plan.gap

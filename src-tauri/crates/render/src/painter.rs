@@ -118,13 +118,15 @@ pub struct Picture {
     pub frame: Option<(Rect, f32)>,
     /// 畫好的東西整個縮放和平移，出現和離開時用
     pub place: Place,
+    /// 封面、按鈕和工具列都是直角
+    pub sharp: bool,
     /// 解鎖時的角框：不透明度、離邊緣多遠
     pub corners: (f32, f32),
     pub art: Option<Art>,
     /// 換封面時，前一張還剩多少
     pub past: f32,
-    /// 雪，在歌詞的後面；不透明度要自己先乘好
-    pub snow: Vec<Sheet>,
+    /// 介面的線條和編號，在歌詞的後面；不透明度要自己先乘好
+    pub decor: Vec<Sheet>,
     pub texts: Vec<Text>,
     pub bar: Option<Bar>,
     /// 設定視窗的內容
@@ -525,9 +527,9 @@ impl Painter {
             }
             self.behind = behind;
         }
-        // 玻璃看不到雪，背景才不用每次重新拿
-        if !p.snow.is_empty() {
-            self.session(|s| p.snow.iter().try_for_each(|d| s.sheet(d, d.opacity)))?;
+        // 玻璃看不到這些，背景才不用每次重新拿
+        if !p.decor.is_empty() {
+            self.session(|s| p.decor.iter().try_for_each(|d| s.sheet(d, d.opacity)))?;
         }
 
         self.lines.iter_mut().for_each(|l| l.used = false);
@@ -666,7 +668,10 @@ impl Painter {
         if alpha <= 0.0 || art.rect.w <= 0.0 {
             return Ok(());
         }
-        let round = (art.rect.w * 0.025).max(6.0);
+        let round = match p.sharp {
+            true => 0.0,
+            false => (art.rect.w * 0.025).max(6.0),
+        };
         for i in (1..=6).rev() {
             let grow = i as f32 * 2.0;
             let r = Rect::new(
@@ -841,7 +846,8 @@ impl Painter {
 
     fn bar(&mut self, p: &Picture, bar: &Bar, alpha: f32) -> Result<()> {
         if bar.fill > 0.0 && bar.round > 0.0 {
-            self.fill(&bar.rect, bar.round, p.ground, bar.fill * alpha);
+            let round = if p.sharp { 0.0 } else { bar.round };
+            self.fill(&bar.rect, round, p.ground, bar.fill * alpha);
         } else if bar.fill > 0.0 {
             // 只有下方的角是圓的：往上多畫一點再裁掉
             let mut tall = bar.rect;
@@ -868,7 +874,11 @@ impl Painter {
         for l in &bar.labels {
             self.label(&l.text, &l.rect, l.center, [1.0; 3], l.opacity * alpha)?;
         }
-        let round = if p.radius > 6.0 { 10.0 } else { 4.0 };
+        let round = match p.sharp {
+            true => 0.0,
+            false if p.radius > 6.0 => 10.0,
+            false => 4.0,
+        };
         for b in &bar.buttons {
             // 移上去稍微放大，按下去往內縮
             let zoom = 1.0 + 0.06 * b.hover - 0.12 * b.down;

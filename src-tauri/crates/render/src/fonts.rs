@@ -30,6 +30,14 @@ const PLAIN_JAPANESE: Face = Face {
     ..PLAIN
 };
 
+/// 編號和標籤用的窄體，Windows 內建
+pub const TECH: Face = Face {
+    family: "Bahnschrift",
+    weight: 600,
+    others: &["Segoe UI"],
+    japanese: false,
+};
+
 /// 工具列和一般文字
 pub fn plain() -> Face {
     match lang::now() {

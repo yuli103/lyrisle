@@ -269,6 +269,36 @@ pub fn blend(
         })
     });
     let paths: Vec<Path> = paths.collect();
+    // 歌詞的顯示範圍，走到一半時在哪裡
+    let clip = |path: &Path, i: usize| {
+        let at = |t: &Text, at: (i32, i32)| {
+            t.paint.clip[i] + if i % 2 == 0 { at.0 } else { at.1 } as f32
+        };
+        mix(at(path.from, a.at), at(path.to, b.at))
+    };
+    // 只有一邊有的字跟著同一疊裡最近的字走，才不會和別句錯開或疊在一起
+    let beside = |t: &Text, side: usize| -> Option<Text> {
+        let shot = [a, b][side];
+        let own = |p: &Path| [p.from, p.to][side].paint.clip;
+        let y = shot.at.1 as f32 + t.at.1 + measure(t).1 * t.paint.scale / 2.0;
+        let far = |p: &Path| (p.ends[side].0 .1 - y).abs();
+        let near = paths.iter().filter(|p| own(p) == t.paint.clip);
+        let path = near.min_by(|p, q| far(p).total_cmp(&far(q)))?;
+        let [(p, big), (q, small)] = path.ends;
+        let (from, size) = path.ends[side];
+        let zoom = mix(big, small) / size;
+        let mut out = t.clone();
+        out.at = (
+            mix(p.0, q.0) + (shot.at.0 as f32 + t.at.0 - from.0) * zoom,
+            mix(p.1, q.1) + (shot.at.1 as f32 + t.at.1 - from.1) * zoom,
+        );
+        out.paint.scale *= zoom;
+        out.paint.opacity *= [leave, enter][side];
+        out.paint.clip = std::array::from_fn(|i| clip(path, i));
+        let fades = [path.from.paint.fade, path.to.paint.fade];
+        out.paint.fade = std::array::from_fn(|i| mix(fades[0][i], fades[1][i]));
+        Some(out)
+    };
     // 兩邊的背景不一樣，途中用一般樣式；一開始還是玻璃，慢慢變過去
     let plain = (k / 0.6).clamp(0.0, 1.0);
     let mut texts: Vec<Text> = Vec::new();
@@ -277,7 +307,7 @@ pub fn blend(
         .iter()
         .filter(|t| !paths.iter().any(|p| std::ptr::eq(*t, p.from)))
     {
-        let t = carried(t, &place_a, (scale, from.scale), leave);
+        let t = beside(t, 0).unwrap_or_else(|| carried(t, &place_a, (scale, from.scale), leave));
         frost(t, plain, &mut texts);
     }
     for t in to
@@ -285,7 +315,8 @@ pub fn blend(
         .iter()
         .filter(|t| !paths.iter().any(|p| std::ptr::eq(*t, p.to)))
     {
-        let mut t = carried(t, &place_b, (scale, scale), enter);
+        let t = beside(t, 1).unwrap_or_else(|| carried(t, &place_b, (scale, scale), enter));
+        let mut t = t;
         t.paint.glass = false;
         texts.push(t);
     }
@@ -315,10 +346,7 @@ pub fn blend(
         line.paint.panel = mix(x.paint.panel, y.paint.panel);
         line.paint.glass = x.paint.glass;
         // 歌詞邊緣的淡出範圍也一起走
-        let clip = |t: &Text, at: (i32, i32), i: usize| {
-            t.paint.clip[i] + if i % 2 == 0 { at.0 } else { at.1 } as f32
-        };
-        line.paint.clip = std::array::from_fn(|i| mix(clip(x, a.at, i), clip(y, b.at, i)));
+        line.paint.clip = std::array::from_fn(|i| clip(path, i));
         line.paint.fade = std::array::from_fn(|i| mix(x.paint.fade[i], y.paint.fade[i]));
         frost(line, plain, &mut texts);
         // 到了要用自己的大小畫，形狀先留著

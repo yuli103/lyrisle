@@ -1226,6 +1226,25 @@ fn full_screen_moves_one_picture_not_two() {
                 let most = all(a).max(all(b));
                 assert!(all(&p) <= most, "{name} {i}：「{}」有兩份", t.text);
             }
+            // 只有全螢幕才有的句子也要和目前這句對齊，不能疊到別句
+            let lyrics: Vec<(f32, f32, f32)> = {
+                let sung = p.texts.iter().filter(|t| t.paint.opacity > 0.0);
+                let sung = sung.filter(|t| t.paint.fade != [0.0; 4]);
+                let mut all: Vec<_> = sung
+                    .map(|t| {
+                        let ((w, h), z) = (measure(t), t.paint.scale);
+                        (t.at.0 + w * z / 2.0, t.at.1, t.at.1 + h * z)
+                    })
+                    .collect();
+                all.sort_by(|a, b| a.1.total_cmp(&b.1));
+                all
+            };
+            assert!(lyrics.len() > 3);
+            for pair in lyrics.windows(2) {
+                let (x, y) = (pair[0], pair[1]);
+                assert!((x.0 - y.0).abs() < 4.0, "{name} {i}：沒有置中 {lyrics:?}");
+                assert!(y.1 > x.2 - 6.0, "{name} {i}：疊在一起 {lyrics:?}");
+            }
             // 封面角框只有一組，而且貼著封面；箭頭也只有一個
             let art = p.art.unwrap().rect;
             let frames = p.decor.iter().filter(|s| s.on == Anchor::Art);

@@ -8,11 +8,11 @@
 
 **Lyrics that float on your desktop and light up as they are sung.**
 
-Synced lyrics for Spotify on Windows. Open it and play a song. There is no sign-in, and no usage data is collected.
+Synced lyrics for Spotify and YouTube Music on Windows. Open it and play a song. There is no sign-in, and no usage data is collected.
 
 [**Download for Windows**](https://github.com/yuli103/lyrisle/releases/latest)
 
-Free · Windows 10 version 1809 or later · Requires the Spotify desktop app
+Free · Windows 10 version 1809 or later · Works with the Spotify desktop app, or YouTube Music in Chrome or Edge
 
 </div>
 
@@ -56,7 +56,7 @@ Snow settles on the ground, the cover and the words, and a snowman is built as t
 
 1. Download `lyrisle_<version>_x64-setup.exe` from [Releases](https://github.com/yuli103/lyrisle/releases/latest).
 2. Run it, pick your language and click Install. The app opens when it is done.
-3. Play a song in the Spotify desktop app and the lyrics appear.
+3. Play a song in the Spotify desktop app, or on YouTube Music in Chrome or Edge, and the lyrics appear.
 
 The installer is not code-signed, so Windows may show a warning. Click "More info", then "Run anyway". The app will ask you when a new version is available.
 
@@ -80,6 +80,10 @@ The installer is not code-signed, so Windows may show a warning. Click "More inf
 **The lyrics are wrong or missing.**
 
 Click the change lyrics button to try the next match. The app remembers your choice for each song. Lyrics come from public databases, and some songs are not in them.
+
+**Lyrics don't appear for YouTube Music.**
+
+YouTube Music support is new. Browsers do not say which site is playing, so the app treats square covers as songs and wide ones as ordinary videos. Some music videos are skipped for this reason. Try the song version instead.
 
 **I can't see the lyrics over a game.**
 
@@ -115,4 +119,4 @@ Copyright (C) 2026 yuli103. The source code is available under the [GNU GPL 3.0]
 - Icons are from [Lucide](https://lucide.dev) (ISC License).
 - Bundled fonts are from [Fontsource](https://fontsource.org), all under the SIL Open Font License 1.1. See [FONTS.md](FONTS.md) for the full license texts.
 
-This is not an official Spotify app and is not affiliated with Spotify.
+This is not an official Spotify or YouTube app and is not affiliated with Spotify or Google.

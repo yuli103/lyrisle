@@ -8,11 +8,11 @@
 
 **歌詞がデスクトップに浮かび、歌に合わせて光ります。**
 
-Windows 版 Spotify のための同期歌詞アプリです。開くだけで使えます。ログインは不要で、利用データも収集しません。
+Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示するアプリです。開くだけで使えます。ログインは不要で、利用データも収集しません。
 
 [**Windows 版をダウンロード**](https://github.com/yuli103/lyrisle/releases/latest)
 
-無料・Windows 10 バージョン 1809 以降・Spotify のデスクトップアプリが必要です
+無料・Windows 10 バージョン 1809 以降・Spotify のデスクトップアプリ、または Chrome や Edge の YouTube Music に対応
 
 </div>
 
@@ -56,7 +56,7 @@ Windows 版 Spotify のための同期歌詞アプリです。開くだけで使
 
 1. [Releases](https://github.com/yuli103/lyrisle/releases/latest) から `lyrisle_<バージョン>_x64-setup.exe` をダウンロードします。
 2. 実行して言語を選び、「インストール」を押します。終わると自動で開きます。
-3. Spotify のデスクトップアプリで曲を再生すると、歌詞が表示されます。
+3. Spotify のデスクトップアプリ、または Chrome や Edge の YouTube Music で曲を再生すると、歌詞が表示されます。
 
 インストーラーにはコード署名がないため、Windows の警告が出ることがあります。「詳細情報」→「実行」を押してください。新しいバージョンが出ると、更新するかどうかをアプリが確認します。
 
@@ -80,6 +80,10 @@ Windows 版 Spotify のための同期歌詞アプリです。開くだけで使
 **歌詞が違う、または見つからない**
 
 「歌詞を変更」ボタンを押すと次の候補に変わり、曲ごとに選択を記憶します。歌詞は公開データベースから取得しているため、登録されていない曲もあります。
+
+**YouTube Music で歌詞が出ない**
+
+YouTube Music への対応は始まったばかりです。ブラウザーはどのサイトの再生かを知らせないため、正方形のジャケットを曲、横長の画像を一般の動画とみなしています。そのため一部のミュージックビデオは対象外になります。曲のバージョンで再生してみてください。
 
 **ゲーム中に歌詞が見えない**
 
@@ -115,4 +119,4 @@ Copyright (C) 2026 yuli103。ソースコードは [GNU GPL 3.0](LICENSE) で公
 - アイコンは [Lucide](https://lucide.dev)（ISC ライセンス）のものです。
 - 同梱フォントは [Fontsource](https://fontsource.org) のもので、すべて SIL Open Font License 1.1 です。ライセンス全文は [FONTS.md](FONTS.md) をご覧ください。
 
-Spotify の公式アプリではなく、Spotify とは関係ありません。
+Spotify や YouTube の公式アプリではなく、Spotify、Google とは関係ありません。

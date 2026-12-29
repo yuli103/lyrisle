@@ -2,7 +2,7 @@
 
 # 參與開發
 
-詞島 Lyrisle 是 Windows 上的 Spotify 同步歌詞，用 Rust 和 [Tauri](https://v2.tauri.app) 製作。操作方式見 [README.zh-TW.md](README.zh-TW.md)。
+詞島 Lyrisle 是 Windows 上的同步歌詞，支援 Spotify 和 YouTube Music，用 Rust 和 [Tauri](https://v2.tauri.app) 製作。操作方式見 [README.zh-TW.md](README.zh-TW.md)。
 
 送出的修改會以 [GPL-3.0](LICENSE) 授權公開。請不要在測試或範例裡放真實歌曲的歌詞。
 
@@ -32,7 +32,7 @@ cd src-tauri && cargo test --workspace
 | `src-tauri/crates/render/` | 繪製：文字、折射玻璃、擷取後面的畫面，更新和安裝用的卡片（`card.rs`），以及設定視窗的控制項（`panel.rs`） |
 | `src-tauri/crates/setup/` | 安裝程式：自己畫的畫面，包著 Tauri 產生的 NSIS 安裝檔，在背後安靜執行；改名前的版本由 `old.rs` 換掉 |
 | `src-tauri/fonts/` | 隨程式附上的字型，由 `scripts/fonts.py` 產生 |
-| `src-tauri/src/media.rs` | 讀取 Windows 系統媒體控制（SMTC） |
+| `src-tauri/src/media.rs` | 讀取 Windows 系統媒體控制（SMTC），並分辨瀏覽器裡的 YouTube Music 和一般影片 |
 | `src-tauri/src/window.rs` | 視窗本身：位置、拖曳、縮放、滑鼠穿透 |
 | `src-tauri/src/drag.rs` | 按住右鍵拖動視窗 |
 | `src-tauri/src/tray.rs` | 系統匣選單 |

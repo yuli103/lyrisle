@@ -8,6 +8,12 @@ English notes start with the first version that has an English interface. Earlie
 - You can import your own LRC files. When two lines share a time, the second is treated as the translation.
 - The installer now includes the full license texts of the Rust packages it uses, in the `licenses` folder where the app is installed.
 
+## 2.0.1
+
+- Early support for YouTube Music: songs played in Chrome or Edge now show lyrics too. Browsers do not say which site is playing, so the app goes by the cover: square covers count as songs and wide ones as ordinary videos. Some music videos will not show lyrics, and other sites with square covers might.
+- Fixed flickering when switching between the small window, island mode and full screen, and when the song changes.
+- With refractive glass, text now fades to the plain style while switching instead of changing abruptly.
+
 ## 2.0.0
 
 - The first official release of Lyrisle. It works the same as 1.8.0, and future updates build on this version.

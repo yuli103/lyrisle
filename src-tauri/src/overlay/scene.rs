@@ -4,6 +4,7 @@
 use super::{
     geometry::{Tool, Toolbar, Values, View, ROUND},
     island::Island,
+    morph::frost,
     snow::{Ground, Snow},
     stage::{progress, Extent, Plan, Row, Stage},
 };
@@ -138,9 +139,9 @@ pub(super) struct Arranged {
 pub fn message(status: Status) -> &'static str {
     match status {
         Status::Idle => tr([
-            "在 Spotify 播放一首歌，歌詞就會出現在這裡",
-            "Play a song on Spotify to see its lyrics",
-            "Spotify で曲を再生すると、ここに歌詞が表示されます",
+            "用 Spotify 或 YouTube Music 播歌，歌詞就會出現在這裡",
+            "Play a song on Spotify or YouTube Music to see its lyrics",
+            "Spotify か YouTube Music で曲を再生すると、ここに歌詞が表示されます",
         ]),
         Status::Loading => tr([
             "搜尋歌詞中…",
@@ -1008,15 +1009,9 @@ impl Scene {
         let bar = self.bar(now, shown, lift);
         if arriving < 1.0 {
             // 換樣子的途中是一般樣式，到了再慢慢變成玻璃
-            let plain = texts.iter().filter(|t| t.paint.glass).cloned();
-            let mut plain: Vec<Text> = plain.collect();
-            for t in &mut plain {
-                t.paint.glass = false;
-                t.paint.opacity *= 1.0 - arriving;
+            for t in std::mem::take(&mut texts) {
+                frost(t, 1.0 - arriving, &mut texts);
             }
-            let glass = texts.iter_mut().filter(|t| t.paint.glass);
-            glass.for_each(|t| t.paint.opacity *= arriving);
-            texts.extend(plain);
         }
         let ground = color_of(v);
         Picture {

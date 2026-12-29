@@ -6,6 +6,7 @@ use crate::{
         lang,
         painter::{Picture, Rect, Text},
         testing::{back, save, Bench},
+        tween::Tween,
     },
     settings::{Layout, Settings},
 };
@@ -1158,6 +1159,75 @@ fn changing_modes_carries_the_line_across_without_a_jump() {
 }
 
 #[test]
+fn glass_turns_plain_little_by_little() {
+    let bench = &mut Bench::new();
+    let size = (900, 300);
+    let photo = back(size, |x, y| [(x * 0.28) as u8, (y * 0.8) as u8, 150]);
+    // 視窗折射後面的桌面，占滿螢幕時折射自己的背景
+    for full in [false, true] {
+        let look = |material: &str, glass: bool| {
+            let mut s = scene(
+                Settings {
+                    material: material.into(),
+                    fullscreen: full,
+                    side_cover: false,
+                    ..settings(Layout::Classic, true)
+                },
+                Status::Ok,
+                long_song(&CHINESE),
+            );
+            let text = &bench.painter.text;
+            for t in [16.5, 17.5] {
+                s.picture(text, size, 1.0, glass, START + t);
+            }
+            let p = s.picture(text, size, 1.0, glass, START + 18.5);
+            (p, s.line())
+        };
+        let (a, line) = look("glass", !full);
+        let (b, _) = look("plain", false);
+        assert!(a.texts.iter().all(|t| t.paint.glass) && a.refract == full);
+        // 每一張和前一張平均差多少，頭尾是原本的畫面
+        let mut gaps = |a: &Picture, b: &Picture| {
+            bench.look(&photo, size);
+            let steps = 40;
+            let mut drawn = vec![bench.render(&photo, a)];
+            for i in 0..=steps {
+                let k = i as f32 / steps as f32;
+                let text = &bench.painter.text;
+                let measure = |t: &Text| text.measure(&t.text, &t.style).unwrap();
+                let [x, y] = [a, b].map(|picture| morph::Shot {
+                    picture,
+                    at: (0, 0),
+                    line: &line,
+                });
+                let p = morph::blend(&x, &y, size, k, measure);
+                drawn.push(bench.render(&photo, &p));
+            }
+            drawn.push(bench.render(&photo, b));
+            let gap = |a: &[u8], b: &[u8]| {
+                let sum: u64 = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+                sum as f64 / a.len() as f64
+            };
+            let each: Vec<f64> = drawn.windows(2).map(|p| gap(&p[0], &p[1])).collect();
+            (gap(&drawn[0], &drawn[drawn.len() - 1]), each)
+        };
+        let (whole, each) = gaps(&a, &b);
+        // 途中字本來就在移動，所以和兩邊都是一般樣式的時候比
+        let (_, moving) = gaps(&b, &b);
+        println!("{full}：頭尾差 {whole:.2}，每張 {each:.2?}，只有移動 {moving:.2?}");
+        assert!(whole > 0.3, "玻璃和一般要看得出不同");
+        assert!(each[0] < whole * 0.1, "動畫第一張要和原本一樣");
+        assert!(each[each.len() - 1] < whole * 0.1, "最後一張也是");
+        for (i, (now, moving)) in each.iter().zip(&moving).enumerate() {
+            assert!(
+                *now < moving * 1.5 + whole * 0.25,
+                "第 {i} 張突然變了：{now} {moving}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_new_song_slides_in_while_the_old_one_leaves() {
     let bench = Bench::new();
     let mut s = scene(
@@ -1792,7 +1862,8 @@ fn real_window() {
     window.close();
 }
 
-/// 換樣子時底色不能閃。會在螢幕左上角開兩個小視窗大約兩秒，所以平常不跑：
+/// 換樣子、換歌時底色不能閃。會真的把視窗、靈動島和全螢幕輪流顯示在主螢幕上，
+/// 大約六秒，所以平常不跑：
 /// cargo test --lib real_switch -- --ignored --nocapture
 #[test]
 #[ignore]
@@ -1803,6 +1874,7 @@ fn real_switch() {
         window::{Handlers, Window},
     };
     use std::{
+        cell::RefCell,
         sync::{
             atomic::{AtomicBool, Ordering},
             mpsc, Arc,
@@ -1831,14 +1903,24 @@ fn real_switch() {
         hidden: Box::new(|| {}),
     })
     .unwrap();
-    let place = |x, width, height| Bounds {
-        x,
+    let start = Bounds {
+        x: 60,
         y: 60,
-        width,
-        height,
+        width: 700,
+        height: 240,
     };
-    let (from, to) = (place(60, 700, 240), place(300, 760, 300));
-    window.place(Layout::Classic, Some(from)).unwrap();
+    window.place(Layout::Classic, Some(start)).unwrap();
+    let monitor = window.here().unwrap();
+    let (dock, area) = (monitor.dock(), monitor.full);
+    // 每個位置都包含靈動島，才有一點從頭到尾都在底色裡面
+    let around = |wide: u32, high: u32| Bounds {
+        x: dock.x + (dock.width as i32 - wide as i32) / 2,
+        y: dock.y,
+        width: wide,
+        height: high,
+    };
+    let (small, large) = (around(700, 240), around(1000, 320));
+    window.place(Layout::Classic, Some(small)).unwrap();
     // 後面墊一塊淺色的，底色疊兩次或不見都看得出來
     let behind = unsafe {
         CreateWindowExW(
@@ -1846,10 +1928,10 @@ fn real_switch() {
             windows_core::w!("STATIC"),
             None,
             WS_POPUP | WS_VISIBLE,
-            40,
-            40,
-            1040,
-            340,
+            area.x,
+            area.y,
+            area.width as i32,
+            area.height as i32 / 2,
             None,
             None,
             None,
@@ -1867,79 +1949,152 @@ fn real_switch() {
 
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
     let (sender, _events) = mpsc::channel();
-    let mut screen = Screen::new(window.clone(), fonts, sender);
+    let screen = RefCell::new(Screen::new(window.clone(), fonts, sender));
     // 沒有字，量到的才只有底色
-    let mut scene = scene(settings(Layout::Classic, false), Status::Ok, Vec::new());
+    let first = settings(Layout::Classic, false);
+    let scene = RefCell::new(scene(first, Status::Ok, Vec::new()));
     let clock = Instant::now();
     let now = || START + clock.elapsed().as_secs_f64();
-    screen.draw(&mut scene, window.scale(), now());
+    let run = |seconds: f64| {
+        let end = now() + seconds;
+        while now() < end {
+            pump();
+            let scale = window.scale();
+            screen
+                .borrow_mut()
+                .draw(&mut scene.borrow_mut(), scale, now());
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    };
+    run(0.05);
     window.show();
     window.raise();
-    while now() < START + 0.6 {
-        pump();
-        screen.draw(&mut scene, window.scale(), now());
-        std::thread::sleep(Duration::from_millis(8));
-    }
+    run(0.6);
 
-    // 兩個位置都在框裡面的一點，一直看它在螢幕上多亮
-    let light = || unsafe {
+    // 靈動島裡面、靠近上緣的一點，一直看它在螢幕上多亮
+    let spot = POINT {
+        x: dock.x + dock.width as i32 / 2,
+        y: dock.y + (16.0 * monitor.scale) as i32,
+    };
+    let (spot_x, spot_y) = (spot.x, spot.y);
+    let light = move || unsafe {
         let dc = GetDC(None);
-        let color = GetPixel(dc, 530, 180).0;
+        let color = GetPixel(dc, spot_x, spot_y).0;
         ReleaseDC(None, dc);
         (color & 255) as i32
     };
-    let before = light();
-    let done = Arc::new(AtomicBool::new(false));
-    let watcher = {
-        let done = done.clone();
-        std::thread::spawn(move || {
-            let mut seen = Vec::new();
-            while !done.load(Ordering::Relaxed) {
-                seen.push(light());
-            }
-            seen
-        })
+    // 做 act 的時候一直看，回傳之前、途中最暗和最亮、之後
+    let watch = |act: &dyn Fn()| {
+        let before = light();
+        let done = Arc::new(AtomicBool::new(false));
+        let watcher = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                let mut seen = Vec::new();
+                while !done.load(Ordering::Relaxed) {
+                    seen.push(light());
+                }
+                seen
+            })
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        act();
+        done.store(true, Ordering::Relaxed);
+        let seen = watcher.join().unwrap();
+        let (dark, bright) = (*seen.iter().min().unwrap(), *seen.iter().max().unwrap());
+        (before, dark, bright, light(), seen.len())
     };
-    std::thread::sleep(Duration::from_millis(100));
 
-    // 途中畫在另一個視窗上，自己仍然算顯示中
     let veil = HWND(window.veil as _);
     let veiled = || unsafe { IsWindowVisible(veil) }.as_bool();
-    assert!(!veiled());
-    let start = now();
-    assert!(screen.leave(scene.line(), to, false, start));
-    scene.leaping = true;
-    scene.leap();
-    window.put(to).unwrap();
-    assert!(veiled() && window.visible() && window.bounds() == Some(to));
-    let mut frames = 0;
-    while scene.leaping {
-        screen.draw(&mut scene, window.scale(), now());
-        frames += 1;
-        assert!(now() < start + 2.0, "動畫沒有結束");
-        std::thread::sleep(Duration::from_millis(4));
-        // 途中滑鼠不能被蓋著的動畫擋住
-        let front = unsafe { WindowFromPoint(POINT { x: 530, y: 180 }) };
-        assert_ne!(front, veil);
-    }
-    println!(
-        "換樣子的動畫：每張 {:.1} ms",
-        (now() - start) * 1000.0 / frames as f64
-    );
-    assert!(frames > 15, "只畫了 {frames} 張");
-    assert!(!veiled() && screen.leap.is_none());
-    assert_eq!(screen.last.as_ref().unwrap().size, (760, 300));
-    std::thread::sleep(Duration::from_millis(150));
-    done.store(true, Ordering::Relaxed);
-    let seen = watcher.join().unwrap();
+    // 途中畫在另一個視窗上，自己仍然算顯示中
+    let leap = |change: &dyn Fn(&mut Settings), to: Bounds| {
+        assert!(!veiled());
+        let begin = now();
+        {
+            let (mut scene, mut screen) = (scene.borrow_mut(), screen.borrow_mut());
+            change(&mut scene.settings);
+            let line = scene.line();
+            scene.leap();
+            assert!(screen.leave(line, to, false, begin));
+            scene.leaping = true;
+            scene.arriving = Tween::at(0.0);
+        }
+        window.put(to).unwrap();
+        assert!(veiled() && window.visible() && window.bounds() == Some(to));
+        let mut frames = 0;
+        while scene.borrow().leaping {
+            run(0.0001);
+            frames += 1;
+            assert!(now() < begin + 2.0, "動畫沒有結束");
+            // 途中滑鼠不能被蓋著的動畫擋住
+            assert_ne!(unsafe { WindowFromPoint(spot) }, veil);
+        }
+        let slow = (now() - begin) * 1000.0 / frames as f64;
+        println!("  每張 {slow:.1} ms");
+        assert!(frames > 15, "只畫了 {frames} 張");
+        assert!(!veiled() && screen.borrow().leap.is_none());
+        let size = screen.borrow().last.as_ref().unwrap().size;
+        assert_eq!(size, (to.width, to.height));
+        run(0.45);
+    };
+
+    let mut results = Vec::new();
+    let mut check = |name: &str, act: &dyn Fn()| {
+        println!("{name}");
+        let seen = watch(act);
+        let (before, dark, bright, after, count) = seen;
+        println!("  底色：{before} 變成 {after}，途中 {dark} 到 {bright}，看了 {count} 次");
+        results.push((name.to_string(), seen));
+    };
+    let window_like = |s: &mut Settings| (s.island, s.fullscreen) = (false, false);
+    check("視窗換大小", &|| leap(&window_like, large));
+    check("視窗到靈動島", &|| leap(&|s| s.island = true, dock));
+    check("靈動島到全螢幕", &|| {
+        leap(&|s| (s.island, s.fullscreen) = (false, true), area)
+    });
+    check("全螢幕到視窗", &|| leap(&window_like, small));
+    // 全螢幕有封面背景時換歌，新封面晚半秒才到
+    save("art-switch", (64, 64), &back((64, 64), |_, _| [235; 3]));
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/target/preview/art-switch.png");
+    let art = std::fs::read(file).unwrap();
+    let cover = |title: &str| {
+        screen.borrow_mut().set_art(art.clone());
+        let mut scene = scene.borrow_mut();
+        scene.turned = Tween::at(1.0);
+        scene.cover = Some((title.into(), "Demo".into()));
+    };
+    cover("示範曲");
+    run(0.05); // 換封面後要先畫過一張，才有畫面可以接
+    let quiet = |s: &mut Settings| (s.fullscreen, s.side_cover) = (true, false);
+    leap(&quiet, area);
+    run(0.9);
+    check("全螢幕換歌", &|| {
+        let next = Snapshot {
+            title: "下一首".into(),
+            artist: "Demo".into(),
+            duration: demo::DURATION,
+            updated_at: now() * 1000.0,
+            playing: true,
+            ..Default::default()
+        };
+        let at = now() * 1000.0;
+        scene.borrow_mut().tracker.update(Some(&next), at);
+        run(0.5);
+        cover("下一首");
+        run(0.9);
+    });
 
     unsafe { DestroyWindow(behind).unwrap() };
     window.close();
-    let (dark, bright) = (*seen.iter().min().unwrap(), *seen.iter().max().unwrap());
-    println!(
-        "底色：原本 {before}，途中 {dark} 到 {bright}，看了 {} 次",
-        seen.len()
-    );
-    assert!((45..100).contains(&before), "墊在後面的視窗沒有出現");
-    assert!(before - dark < 15 && bright - before < 15, "底色閃了一下");
+    let first = results[0].1 .0;
+    assert!((45..100).contains(&first), "墊在後面的視窗沒有出現");
+    for (name, (before, dark, bright, after, _)) in results {
+        // 只能在前後兩種亮度之間變化
+        let (low, high) = (before.min(after), before.max(after));
+        assert!(
+            low - dark < 12 && bright - high < 12,
+            "{name}：底色閃了一下"
+        );
+    }
 }

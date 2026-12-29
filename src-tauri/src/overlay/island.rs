@@ -276,7 +276,7 @@ impl Scene {
 
         // ---------- 底色和字 ----------
         self.animate(now);
-        let covered = self.settings.island_style == "cover" && self.has_cover();
+        let covered = self.keeps_cover(now) && self.settings.island_style == "cover";
         let panel = match self.settings.island_style.as_str() {
             "none" => 0.0,
             "clear" => 0.55,

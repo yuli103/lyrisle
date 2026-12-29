@@ -2,13 +2,14 @@
 
 use super::Gpu;
 use windows::{
-    core::{Interface, Result},
+    core::{IUnknown, Interface, Result},
     Win32::{
         Foundation::HWND,
         Graphics::{
             Direct3D11::ID3D11Texture2D,
             DirectComposition::{
                 DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget,
+                IDCompositionVisual,
             },
             Dxgi::{Common::*, *},
         },
@@ -19,12 +20,40 @@ pub struct Surface {
     gpu: Gpu,
     size: (u32, u32),
     chain: IDXGISwapChain1,
-    _tree: (IDCompositionDevice, IDCompositionTarget),
+    device: IDCompositionDevice,
+    visual: IDCompositionVisual,
+    _target: IDCompositionTarget,
 }
 
 impl Surface {
     /// 一個視窗只能有一個，要重建時先放掉舊的
     pub fn new(gpu: &Gpu, hwnd: HWND, size: (u32, u32)) -> Result<Self> {
+        let device = unsafe { DCompositionCreateDevice(&gpu.device.cast::<IDXGIDevice>()?)? };
+        let surface = Self::on(gpu, device, hwnd, size)?;
+        unsafe {
+            surface.visual.SetContent(&surface.chain)?;
+            surface.device.Commit()?;
+        }
+        Ok(surface)
+    }
+
+    /// 給另一個視窗用的，先不顯示；和自己同一個裝置，才能用 take_over 同時交換
+    pub fn beside(&self, hwnd: HWND, size: (u32, u32)) -> Result<Self> {
+        Self::on(&self.gpu, self.device.clone(), hwnd, size)
+    }
+
+    /// 換自己顯示，other 同時清空。兩邊在同一張畫面生效，不會有一瞬間兩個都在（半透明的
+    /// 底色疊起來會變深）或都不在。自己要先畫好；回傳時已經換好了
+    pub fn take_over(&self, other: &Surface) -> Result<()> {
+        unsafe {
+            other.visual.SetContent(None::<&IUnknown>)?;
+            self.visual.SetContent(&self.chain)?;
+            self.device.Commit()?;
+            self.device.WaitForCommitCompletion()
+        }
+    }
+
+    fn on(gpu: &Gpu, device: IDCompositionDevice, hwnd: HWND, size: (u32, u32)) -> Result<Self> {
         unsafe {
             let dxgi: IDXGIDevice = gpu.device.cast()?;
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
@@ -46,17 +75,17 @@ impl Surface {
                 },
                 None,
             )?;
-            let device: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
             let target = device.CreateTargetForHwnd(hwnd, true)?;
             let visual = device.CreateVisual()?;
-            visual.SetContent(&chain)?;
             target.SetRoot(&visual)?;
             device.Commit()?;
             Ok(Self {
                 gpu: gpu.clone(),
                 size,
                 chain,
-                _tree: (device, target),
+                device,
+                visual,
+                _target: target,
             })
         }
     }

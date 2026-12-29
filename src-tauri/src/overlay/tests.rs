@@ -4,7 +4,7 @@ use super::{adjust_lead, geometry::Tool, morph, scene::Scene, wanted_layout, Oth
 use crate::{
     render::{
         lang,
-        painter::{Picture, Text},
+        painter::{Picture, Rect, Text},
         testing::{back, save, Bench},
     },
     settings::{Layout, Settings},
@@ -1132,6 +1132,23 @@ fn changing_modes_carries_the_line_across_without_a_jump() {
             let (p, q) = (at(i as f32 / 100.0), at((i + 1) as f32 / 100.0));
             near(sung(&p, (0, 0)), sung(&q, (0, 0)), 14.0);
         }
+        // 第一張蓋上去時，工具列和角框也要在
+        let start = at(0.0);
+        assert_eq!(start.bar.is_some(), a.bar.is_some());
+        assert_eq!(start.corners.0, a.corners.0);
+        assert!(at(0.5).bar.is_none() && at(0.5).corners.0 == 0.0);
+        // 兩邊都有的那些句子只是換位置，途中不能一起變淡，看起來會像閃一下
+        let strength = |p: &Picture, words: &str| -> f32 {
+            let all = p.texts.iter().filter(|t| t.text == words);
+            all.map(|t| t.paint.opacity).sum()
+        };
+        for t in a.texts.iter().filter(|t| t.text != line) {
+            let (x, y) = (strength(&a, &t.text), strength(&b, &t.text));
+            for i in 0..=100 {
+                let now = strength(&at(i as f32 / 100.0), &t.text);
+                assert!(now > x.min(y) - 0.01, "{from} {to} {i} {}：{now}", t.text);
+            }
+        }
         let pictures = [0.0, 0.25, 0.5, 0.75].map(at);
         for (i, p) in pictures.iter().enumerate() {
             let name = format!("morph-{from}-{to}-{i}");
@@ -1176,6 +1193,100 @@ fn a_new_song_slides_in_while_the_old_one_leaves() {
         "要從下面進來，不是只有淡入"
     );
     assert!(path.last().unwrap().0.is_none() && new.last().unwrap().1 > 0.9);
+}
+
+#[test]
+fn better_details_do_not_replay_the_entrance() {
+    let bench = Bench::new();
+    let mut s = scene(
+        settings(Layout::Classic, true),
+        Status::Ok,
+        long_song(&CHINESE),
+    );
+    let size = (900, 300);
+    walk(&bench, &mut s, size, (17.0, 18.5), |_, _, _| {});
+    let seen = |p: &Picture| -> Vec<_> {
+        let all = p.texts.iter();
+        all.map(|t| (t.text.clone(), t.at, t.paint.opacity))
+            .collect()
+    };
+    let before = s.picture(&bench.painter.text, size, 1.0, false, START + 18.5);
+    // 查完後才知道有幾份、從哪裡來，歌詞本身一樣
+    let mut next = s.lyrics.clone();
+    (next.count, next.source) = (next.count + 4, Some("AMLL"));
+    s.set_lyrics(next.clone());
+    let after = s.picture(&bench.painter.text, size, 1.0, false, START + 18.5);
+    assert_eq!(seen(&before), seen(&after));
+    assert_eq!(s.lyrics, next);
+    // 字不一樣就要換
+    next.lines[0].text.push('啊');
+    s.set_lyrics(next);
+    let after = s.picture(&bench.painter.text, size, 1.0, false, START + 18.5);
+    assert_ne!(seen(&before), seen(&after));
+}
+
+#[test]
+fn the_background_stays_until_the_next_cover_arrives() {
+    let bench = Bench::new();
+    let s = Settings {
+        fullscreen: true,
+        ..settings(Layout::Classic, true)
+    };
+    let mut s = scene(s, Status::Ok, long_song(&CHINESE));
+    let mine = Some(("示範曲".to_string(), "Demo".to_string()));
+    s.cover = mine.clone();
+    let size = (1920, 1080);
+    walk(&bench, &mut s, size, (16.0, 18.0), |_, _, _| {});
+    let full = |_: &Scene, p: &Picture, t: f64| {
+        assert_eq!(p.backdrop, 1.0, "{t}");
+        assert_eq!(p.art.unwrap().opacity, 1.0, "{t}");
+    };
+    // 換歌後半秒封面才到
+    s.cover = Some(("上一首".into(), "Demo".into()));
+    walk(&bench, &mut s, size, (18.0, 18.5), full);
+    s.cover = mine;
+    walk(&bench, &mut s, size, (18.5, 19.0), full);
+    // 一直等不到就收掉
+    s.cover = Some(("上一首".into(), "Demo".into()));
+    walk(&bench, &mut s, size, (19.0, 22.0), |_, _, _| {});
+    let last = s.picture(&bench.painter.text, size, 1.0, false, START + 22.0);
+    assert_eq!(last.backdrop, 0.0);
+}
+
+#[test]
+fn the_background_moves_with_its_frame() {
+    let bench = &mut Bench::new();
+    let photo = back((256, 256), |x, y| [x as u8, y as u8, 90]);
+    save("art-gradient", (256, 256), &photo);
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/target/preview/art-gradient.png"
+    );
+    bench.painter.set_art(&std::fs::read(file).unwrap());
+    let size = (800, 300);
+    let dark = back(size, |_, _| [0; 3]);
+    let mut middle = |x: f32, y: f32| {
+        let picture = Picture {
+            size,
+            scale: 1.0,
+            opacity: 1.0,
+            panel: 1.0,
+            backdrop: 1.0,
+            frame: Some((Rect::new(x, y, 200.0, 100.0), 18.0)),
+            ..Default::default()
+        };
+        let out = bench.render(&dark, &picture);
+        [(20.0, 50.0), (100.0, 50.0), (180.0, 50.0)].map(|(dx, dy)| {
+            let i = ((y + dy) as usize * size.0 as usize + (x + dx) as usize) * 4;
+            [out[i], out[i + 1], out[i + 2]]
+        })
+    };
+    // 換樣子時畫在整個螢幕上，框在哪裡背景都要一樣
+    let (a, b) = (middle(0.0, 0.0), middle(560.0, 180.0));
+    for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
+        assert!(p.abs_diff(*q) <= 2, "{a:?} {b:?}");
+    }
+    assert!(a[0] != a[2]);
 }
 
 #[test]
@@ -1678,7 +1789,7 @@ fn real_window() {
     use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::IsWindowVisible};
     let veil = || unsafe { IsWindowVisible(HWND(window.veil as _)) }.as_bool();
     assert!(!veil());
-    assert!(screen.leave(scene.line(), to, START + 3.0));
+    assert!(screen.leave(scene.line(), to, false, START + 3.0));
     scene.leaping = true;
     scene.leap();
     window.put(to).unwrap();

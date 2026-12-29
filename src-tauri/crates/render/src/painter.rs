@@ -629,7 +629,12 @@ impl Painter {
             dark = true;
             // 正方形的圖蓋滿整個畫面，多的裁掉；邊緣最平，再放大一點
             let side = whole.w.max(whole.h) * 1.1;
-            let place = Rect::new((whole.w - side) / 2.0, (whole.h - side) / 2.0, side, side);
+            let place = Rect::new(
+                whole.x + (whole.w - side) / 2.0,
+                whole.y + (whole.h - side) / 2.0,
+                side,
+                side,
+            );
             let alpha = p.backdrop * p.opacity * share;
             unsafe {
                 if radius > 0.0 {
@@ -995,7 +1000,14 @@ impl Painter {
 
     /// 解鎖時像取景框一樣標出範圍，右下角是縮放把手
     fn corners(&self, p: &Picture, alpha: f32, inset: f32) -> Result<()> {
-        let (w, h) = (p.size.0 as f32 / p.scale, p.size.1 as f32 / p.scale);
+        let whole = Rect::new(
+            0.0,
+            0.0,
+            p.size.0 as f32 / p.scale,
+            p.size.1 as f32 / p.scale,
+        );
+        let Rect { x, y, w, h } = p.frame.map_or(whole, |f| f.0);
+        let (left, top, right, bottom) = (x, y, x + w, y + h);
         let radius = if p.radius > 6.0 { 9.0 } else { 0.0 };
         // 每一角都是「直線、圓角、直線」
         let corner = |x: f32, y: f32, dx: f32, dy: f32, width: f32, alpha: f32| -> Result<()> {
@@ -1017,10 +1029,17 @@ impl Painter {
             }
             Ok(())
         };
-        corner(inset, inset, 1.0, 1.0, 1.5, alpha)?;
-        corner(w - inset, inset, -1.0, 1.0, 1.5, alpha)?;
-        corner(inset, h - inset, 1.0, -1.0, 1.5, alpha)?;
-        corner(w - 5.0, h - 5.0, -1.0, -1.0, 2.0, (alpha / 0.7).min(1.0))
+        corner(left + inset, top + inset, 1.0, 1.0, 1.5, alpha)?;
+        corner(right - inset, top + inset, -1.0, 1.0, 1.5, alpha)?;
+        corner(left + inset, bottom - inset, 1.0, -1.0, 1.5, alpha)?;
+        corner(
+            right - 5.0,
+            bottom - 5.0,
+            -1.0,
+            -1.0,
+            2.0,
+            (alpha / 0.7).min(1.0),
+        )
     }
 }
 

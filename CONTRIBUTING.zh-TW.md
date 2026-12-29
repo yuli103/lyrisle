@@ -37,9 +37,11 @@ cd src-tauri && cargo test --workspace
 | `src-tauri/src/drag.rs` | 按住右鍵拖動視窗 |
 | `src-tauri/src/tray.rs` | 系統匣選單 |
 | `src-tauri/src/preferences.rs` | 設定視窗裡有哪些設定，以及怎麼套用 |
+| `src-tauri/src/finder.rs` | 「找歌詞」視窗：手動搜尋和匯入 LRC 檔 |
 | `src-tauri/src/autostart.rs` | 開機時自動啟動 |
 | `src-tauri/src/update.rs` | 檢查、下載新版，顯示更新內容 |
 | `scripts/build.js` | 打包安裝檔 |
+| `scripts/licenses.js` | 收集 Rust 套件的授權全文，放進安裝檔 |
 | `scripts/release.js` | 維護者發布新版用：測試、打包、簽章並上傳到 GitHub Releases |
 | `README*.md`、`CHANGELOG*.md` | 說明和更新紀錄，有繁體中文、English、日本語三種，改功能時三份要一起改 |
 | `images/` | 說明頁的圖，由 `cargo test --lib showcase` 和各個預覽測試畫出 |
@@ -52,12 +54,14 @@ cd src-tauri && cargo test --workspace
 2. LRCLIB 的逐字歌詞（[Lyricsfile](https://github.com/tranxuanthang/lyricsfile)）。
 3. 只有逐句時間時，依音節數推算。
 
+使用者手動挑的或匯入的歌詞（`own.rs`，存在 `own-lyrics.json`）一律排在最前面。
+
 比對規則寧可找不到也不要配錯：歌名、歌手、長度與語言版本都要相符，同一首歌有多筆時採用多數一致的那份。
 
 ## 已知限制
 
 - 歌詞質感選「折射玻璃」時，小視窗的歌詞在截圖、錄影和分享畫面都拍不到；全螢幕折射的是自己的背景，可以拍到。
 - 靈動島不用折射玻璃，改用自己的底色；切換樣子的途中，玻璃的字會暫時變成一般樣式。
-- 翻譯和羅馬拼音只有 AMLL 的歌詞才有。少數檔案把翻譯放在檔頭，目前不會顯示。
+- 翻譯和羅馬拼音只有 AMLL 的歌詞才有；匯入的 LRC 檔在同一個時間另外放一行翻譯時也會顯示。少數檔案把翻譯放在檔頭，目前不會顯示。
 - 歌詞視窗範圍內的右鍵拖曳都會變成移動視窗，後面的程式收不到；單按右鍵不受影響。
 - 獨占全螢幕的遊戲會蓋住視窗，要改用無邊框視窗模式。

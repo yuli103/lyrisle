@@ -1,6 +1,6 @@
 //! 從 LRCLIB 找歌詞：收集所有可能的版本，再挑出最可信的一份。
 
-use crate::{lyricsfile, matching::*, pattern, Line, Reply, Track, Version, Word};
+use crate::{lyricsfile, matching::*, own::Own, pattern, Line, Reply, Track, Version, Word};
 use serde::Deserialize;
 use std::{cmp::Ordering, future::Future};
 
@@ -341,4 +341,84 @@ where
         }
     }
     Ok(entries)
+}
+
+/// 手動搜尋最多列出幾份
+const MAX_FOUND: usize = 20;
+
+/// 手動搜尋找到的一份
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub own: Own,
+    pub title: String,
+    pub artist: String,
+    /// 秒；沒有寫的話是 0
+    pub duration: f64,
+}
+
+/// 照使用者打的字搜尋。由人來判斷是不是同一首，所以不比對歌名和歌手，
+/// 只把長度接近 duration 的排在前面
+pub async fn find<F>(
+    title: &str,
+    artist: &str,
+    duration: f64,
+    get: impl Fn(String) -> F,
+) -> Result<Vec<Found>, String>
+where
+    F: Future<Output = Result<Reply, String>>,
+{
+    let (title, artist) = (title.trim(), artist.trim());
+    let all = format!("{title} {artist}").trim().to_string();
+    if all.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut searches = vec![vec![("q", all)]];
+    if !title.is_empty() {
+        let mut fields = vec![("track_name", title.to_string())];
+        if !artist.is_empty() {
+            fields.push(("artist_name", artist.to_string()));
+        }
+        searches.insert(0, fields);
+    }
+    let mut found: Vec<Found> = Vec::new();
+    for params in searches {
+        let items = request("/search", &params, &get).await.and_then(|text| {
+            serde_json::from_str::<Vec<serde_json::Value>>(text.as_deref().unwrap_or("[]"))
+                .map_err(|e| e.to_string())
+        });
+        let items = match items {
+            Ok(items) => items,
+            Err(e) if found.is_empty() => return Err(e),
+            Err(_) => break,
+        };
+        for item in items.iter().filter_map(|i| Item::deserialize(i).ok()) {
+            let id = format!("lrclib:{}", item.id);
+            let lines = read_lines(&item);
+            if lines.is_empty() || found.iter().any(|f| f.own.id == id) {
+                continue;
+            }
+            found.push(Found {
+                own: Own {
+                    id,
+                    imported: false,
+                    lines,
+                },
+                title: item.track_name.unwrap_or_default(),
+                artist: item.artist_name.unwrap_or_default(),
+                duration: item.duration.unwrap_or_default(),
+            });
+        }
+        if found.len() >= 5 {
+            break;
+        }
+    }
+    let far = |f: &Found| match (f.duration - duration).abs() {
+        _ if duration == 0.0 => 0,
+        d if d <= 2.0 => 0,
+        d if d <= MAX_DIFF => 1,
+        _ => 2,
+    };
+    found.sort_by_key(far);
+    found.truncate(MAX_FOUND);
+    Ok(found)
 }

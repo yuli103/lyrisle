@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeLicenses } from './licenses.js'
 
 export const ROOT = path.join(import.meta.dirname, '..')
 const TAURI = path.join(ROOT, 'node_modules/@tauri-apps/cli/tauri.js')
@@ -15,11 +16,24 @@ export function run(command, args, options = {}) {
 
 export const tauri = (args, options) => run(process.execPath, [TAURI, ...args], options)
 
+/** 安裝檔裡附的授權說明，裝好後在安裝資料夾的 licenses 裡。路徑從 src-tauri 算起 */
+export const NOTICES = {
+  '../LICENSE': 'licenses/LICENSE.txt',
+  '../THIRD_PARTY_NOTICES.md': 'licenses/THIRD_PARTY_NOTICES.md',
+  '../FONTS.md': 'licenses/FONTS.md',
+  'target/licenses/RUST-PACKAGES.txt': 'licenses/RUST-PACKAGES.txt',
+}
+
 /** 回傳安裝檔的位置 */
 export function build(env = process.env) {
   const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   const target = path.join(ROOT, 'src-tauri/target/release')
-  tauri(['build', '--', '--locked'], { env })
+  const { missing } = writeLicenses(path.join(ROOT, 'src-tauri/target/licenses/RUST-PACKAGES.txt'))
+  for (const m of missing) console.warn(`沒有附授權全文的套件：${m.title}`)
+  // 授權檔打包時才產生，所以不寫在 tauri.conf.json，平常開發才不會找不到檔案
+  const extra = path.join(ROOT, 'src-tauri/target/licenses/bundle.json')
+  fs.writeFileSync(extra, JSON.stringify({ bundle: { resources: { 'fonts/*': 'fonts/', ...NOTICES } } }))
+  tauri(['build', '--config', extra, '--', '--locked'], { env })
   const payload = path.join(target, `bundle/nsis/Lyrisle_${version}_x64-setup.exe`)
   run('cargo', ['build', '--release', '--locked', '-p', 'setup'], {
     cwd: path.join(ROOT, 'src-tauri'),

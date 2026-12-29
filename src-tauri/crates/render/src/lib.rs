@@ -2,6 +2,7 @@
 
 pub mod capture;
 pub mod card;
+mod field;
 pub mod fonts;
 mod frame;
 pub mod glass;

@@ -2,6 +2,12 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
+## Unreleased
+
+- When lyrics are missing or wrong, you can search for them yourself. Open Find or import lyrics from the tray menu or the Lyrics page in Settings. The one you pick is used right away and remembered for that song.
+- You can import your own LRC files. When two lines share a time, the second is treated as the translation.
+- The installer now includes the full license texts of the Rust packages it uses, in the `licenses` folder where the app is installed.
+
 ## 2.0.0
 
 - The first official release of Lyrisle. It works the same as 1.8.0, and future updates build on this version.

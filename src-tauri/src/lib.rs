@@ -3,6 +3,7 @@
 
 mod autostart;
 mod drag;
+mod finder;
 mod media;
 mod net;
 mod overlay;
@@ -46,6 +47,7 @@ pub(crate) struct App {
     pub(crate) window: Window,
     http: reqwest::Client,
     preferences: preferences::Preferences,
+    finder: finder::Finder,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -103,6 +105,7 @@ fn refresh_tray(app: &AppHandle) {
             eprintln!("系統匣更新失敗：{e}");
         }
         preferences::refresh(&handle);
+        finder::refresh(&handle);
     });
 }
 
@@ -239,6 +242,7 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
         }
         "nextVersion" => state.tell(Event::NextVersion),
         "reload" => state.tell(Event::Reload),
+        "findLyrics" => finder::open(app.clone()),
         "update" => update::check_now(app.clone()),
         "settings" => preferences::open(app.clone()),
         "whatsNew" => update::show_notes(app.clone()),
@@ -390,6 +394,7 @@ pub fn run() {
                 window: window.clone(),
                 http: net::client(),
                 preferences: Default::default(),
+                finder: Default::default(),
             });
             spawn_saver(handle.clone(), changes);
             let _ = app.state::<App>().save.send(());

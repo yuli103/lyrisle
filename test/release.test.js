@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { NOTICES } from '../scripts/build.js'
+import { borrow, compose, shipped } from '../scripts/licenses.js'
 import { isNewer, notesFor, privateText, REPO, signingKey } from '../scripts/release.js'
 
 test('更新內容只取這一版，沒寫就不能發布', () => {
@@ -67,4 +69,35 @@ test('沒指定私鑰就不能發布', () => {
   // 用錯或沒有私鑰，已安裝的版本會拒絕更新
   assert.throws(() => signingKey({}), /LYRISLE_SIGNING_KEY/)
   assert.throws(() => signingKey({ LYRISLE_SIGNING_KEY: 'no-such-file' }), /LYRISLE_SIGNING_KEY/)
+})
+
+test('授權全文涵蓋編進執行檔的套件，相同的只放一次', () => {
+  const dep = (pkg, kind = null) => ({ pkg, dep_kinds: [{ kind }] })
+  const node = (id, ...deps) => ({ id, deps })
+  const pkg = (id, license = 'MIT', repository = null) => ({ id, name: id, version: '1.0.0', license, repository })
+  const list = shipped({
+    workspace_members: ['app'],
+    packages: [pkg('app'), pkg('c'), pkg('b'), pkg('a'), pkg('builder'), pkg('tester')],
+    resolve: { nodes: [node('app', dep('b'), dep('builder', 'build'), dep('tester', 'dev')), node('b', dep('a'), dep('c')), node('a'), node('c'), node('builder'), node('tester')] },
+  })
+  assert.deepEqual(list.map((p) => p.name), ['a', 'b', 'c'])
+
+  const filled = borrow([
+    { ...pkg('a', 'BSD', 'repo'), texts: ['甲的授權'] },
+    { ...pkg('b', 'BSD', 'repo'), texts: [] },
+    { ...pkg('c', 'MIT', 'other'), texts: [] },
+    { ...pkg('d', 'BSD', 'other'), texts: [] },
+  ])
+  const { text, missing } = compose(filled)
+  assert.equal(text.split('甲的授權').length, 2)
+  assert.match(text, /a 1\.0\.0 \(BSD\)\nb 1\.0\.0 \(BSD\)/)
+  assert.match(text, /Copyright \(c\) the c authors \(other\)/)
+  // 別的專案的 BSD 有別人的著作權聲明，不能拿來用
+  assert.deepEqual(missing.map((m) => m.title), ['d 1.0.0 (BSD)'])
+})
+
+test('安裝檔附的授權檔案都在', () => {
+  for (const file of Object.keys(NOTICES).filter((f) => !f.startsWith('target/'))) {
+    assert.ok(fs.existsSync(new URL(`../src-tauri/${file}`, import.meta.url)), file)
+  }
 })

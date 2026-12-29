@@ -26,11 +26,12 @@ use crate::{
 };
 use lyrics::{
     demo, lrclib,
+    own::Own,
     session::{Lookup, Lyrics, Session, Status},
     timing::{finish, is_vertical},
     tracker::{self, Snapshot},
     wordlyrics::WordLyrics,
-    Line, Version,
+    Line, Track, Version,
 };
 pub use scene::rgb;
 use scene::Scene;
@@ -63,6 +64,8 @@ pub enum Event {
     Settings(Settings),
     NextVersion,
     Reload,
+    /// 指定某首歌（tracker::key）的歌詞；None 是改回自動
+    Own(String, Option<Box<Own>>),
     /// 這首歌的歌詞再提前幾秒；None 是歸零
     Lead(Option<f64>),
     Mouse(Mouse),
@@ -85,6 +88,11 @@ pub struct Report {
     pub source: Option<&'static str>,
     pub index: Option<usize>,
     pub count: usize,
+    pub track: Option<Track>,
+    /// 現在顯示的是哪一份歌詞
+    pub id: String,
+    /// 這首歌有使用者自己指定的歌詞
+    pub own: bool,
 }
 
 pub struct Setup {
@@ -133,6 +141,7 @@ struct Overlay {
     hiding: bool,
     report: Report,
     choices_file: PathBuf,
+    own_file: PathBuf,
     /// 歌曲和哪一份歌詞 → 另外提前幾秒；換一份歌詞後時間通常不同
     leads: HashMap<String, f64>,
     leads_file: PathBuf,
@@ -224,18 +233,21 @@ impl Overlay {
         let state = setup.app.state::<App>();
         let choices_file = state.dir.join("choices.json");
         let leads_file = state.dir.join("leads.json");
-        let choices = read(&choices_file);
+        let own_file = state.dir.join("own-lyrics.json");
+        let mut session = Session::new(read(&choices_file));
+        session.own = read(&own_file);
         let words = WordLyrics::new(state.dir.join("amll-index.jsonl"));
         Self {
             screen: Screen::new(setup.window.clone(), setup.fonts, setup.sender.clone()),
             scene: Scene::new(setup.settings),
-            session: Session::new(choices),
+            session,
             words: Arc::new(async_runtime::Mutex::new(words)),
             shown: None,
             mode: Mode::Window,
             hiding: false,
             report: Report::default(),
             choices_file,
+            own_file,
             leads: read(&leads_file),
             leads_file,
             demo: setup.demo.then_some(0.0),
@@ -321,6 +333,14 @@ impl Overlay {
             Event::Reload => {
                 if let Some(lookup) = self.session.reload() {
                     self.save_choices();
+                    self.schedule(lookup);
+                }
+            }
+            Event::Own(key, own) => {
+                let lookup = self.session.set_own(&key, own.map(|own| *own));
+                save(&self.own_file, &self.session.own);
+                self.save_choices();
+                if let Some(lookup) = lookup {
                     self.schedule(lookup);
                 }
             }
@@ -533,6 +553,9 @@ impl Overlay {
             source: lyrics.source,
             index: lyrics.index,
             count: lyrics.count,
+            id: lyrics.id.clone(),
+            own: self.session.own.contains_key(&self.scene.tracker.key()),
+            track: self.scene.tracker.track.clone(),
         };
         if report != self.report {
             self.report = report.clone();

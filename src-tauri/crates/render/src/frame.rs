@@ -69,6 +69,8 @@ pub(crate) fn open<C: Content + 'static>(
             SetTimer(Some(hwnd), 1, 15, None);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                // 打字要靠它把按鍵變成字
+                let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
             STATE.set(None);

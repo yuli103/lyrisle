@@ -3,6 +3,7 @@
 
 use crate::{
     card::from_middle,
+    field::{self, Field},
     fonts::{self, Fonts},
     frame::{self, Behind, Content},
     painter::{Mark, Painter, Picture, Place, Rect, Sheet, GROUND, INK, WHITE},
@@ -46,6 +47,9 @@ const GAP: f32 = 6.0;
 /// 滑桿右邊留給數字的寬度
 const VALUE: f32 = 74.0;
 const KNOB: f32 = 16.0;
+/// 清單每一列多高、字離邊緣多遠
+const ROW: f32 = 50.0;
+const INSET: f32 = 12.0;
 
 /// 選到時送出 id。有顏色的畫成色塊，只有動作的項目 on 一律是 false
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -56,9 +60,27 @@ pub struct Choice {
     pub color: Option<[f32; 3]>,
 }
 
+/// 清單裡的一列：上面是名稱，下面是說明
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub title: String,
+    pub note: String,
+    pub id: String,
+    pub on: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     Options(Vec<Choice>),
+    /// 占滿整個寬度的清單，選到時送出 id
+    Rows(Vec<Row>),
+    /// 打字的一格。每次改變送出「key=內容」，按 Enter 送出 enter。
+    /// value 是一開始的內容，之後換了別的才會蓋掉使用者打的
+    Field {
+        key: String,
+        value: String,
+        enter: String,
+    },
     Switch {
         id: String,
         on: bool,
@@ -120,6 +142,11 @@ impl Panel {
 
     pub fn show(&self, view: View) {
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    }
+
+    /// 要在上面再開系統的對話框時用
+    pub fn hwnd(&self) -> isize {
+        self.hwnd
     }
 
     /// 已經開著時移到最前面
@@ -345,8 +372,53 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
             ..plain(14.0)
         };
         let rect = Rect::new(LEFT, y, label.wrap, HIGH);
-        word(text, to, &item.label, label, (rect, false), (WHITE, 0.92))?;
+        if !item.label.is_empty() {
+            word(text, to, &item.label, label, (rect, false), (WHITE, 0.92))?;
+        }
         match &item.control {
+            Control::Rows(rows) => {
+                for (k, row) in rows.iter().enumerate() {
+                    if k > 0 {
+                        y += ROW + GAP;
+                    }
+                    let rect = Rect::new(LEFT, y, CONTROL + ROOM - LEFT, ROW);
+                    let (back, front) = match row.on {
+                        true => ((WHITE, 1.0), INK),
+                        false => ((WHITE, 0.09), WHITE),
+                    };
+                    to.push(fill(rect, 8.0, back.0, back.1));
+                    for (words, size, top, alpha) in
+                        [(&row.title, 14.0, 5.0, 0.95), (&row.note, 12.0, 26.0, 0.65)]
+                    {
+                        if words.is_empty() {
+                            continue;
+                        }
+                        let style = Style {
+                            wrap: rect.w - INSET * 2.0,
+                            trim: true,
+                            ..plain(size)
+                        };
+                        let place = Rect::new(rect.x + INSET, y + top, style.wrap, 19.0);
+                        word(text, to, words, style, (place, false), (front, alpha))?;
+                    }
+                    page.stops.push(Stop {
+                        rect,
+                        radius: 8.0,
+                        spot: Spot::Item(i, k),
+                    });
+                }
+                y += if rows.is_empty() { 0.0 } else { ROW } - HIGH;
+            }
+            // 內容和游標一直在變，在 picture 裡畫
+            Control::Field { .. } => {
+                let rect = Rect::new(CONTROL, y, ROOM, HIGH);
+                to.push(fill(rect, 8.0, WHITE, 0.09));
+                page.stops.push(Stop {
+                    rect,
+                    radius: 8.0,
+                    spot: Spot::Item(i, 0),
+                });
+            }
             Control::Options(choices) => {
                 let mut x = CONTROL;
                 for (k, choice) in choices.iter().enumerate() {
@@ -482,6 +554,8 @@ struct Desk {
     down: Option<Spot>,
     /// 鍵盤操作到哪裡；用滑鼠時不顯示
     focus: Option<Spot>,
+    /// 打字的格子，換分頁時內容還在
+    fields: Vec<Field>,
     /// 拖滑桿時上次送出的內容，沒變就不用再送
     sent: String,
     /// 換成現在這一頁之前的樣子，以及變了多少
@@ -506,21 +580,91 @@ enum Key {
 
 impl Desk {
     fn new(view: View, high: f32, text: &Rasterizer) -> Result<Self> {
-        Ok(Self {
+        let mut desk = Self {
             page: arrange(&view, 0, text)?,
-            view,
+            view: View::default(),
             tab: 0,
             high,
             scroll: Tween::default(),
             down: None,
             focus: None,
+            fields: Vec::new(),
             sent: String::new(),
             old: Default::default(),
             change: Tween::at(1.0),
             turned: 0.0,
             lit: Vec::new(),
             ring: Default::default(),
-        })
+        };
+        desk.fill_fields(&view, text)?;
+        desk.view = view;
+        Ok(desk)
+    }
+
+    /// 內容換了的格子重新填，其他的保留使用者打的
+    fn fill_fields(&mut self, view: &View, text: &Rasterizer) -> Result<()> {
+        for item in view.tabs.iter().flat_map(|t| &t.items) {
+            let Control::Field { key, value, .. } = &item.control else {
+                continue;
+            };
+            let old = self.fields.iter_mut().find(|f| f.key == *key);
+            if old.as_ref().is_some_and(|f| f.seed == *value) {
+                continue;
+            }
+            let mut new = Field::new(key, value);
+            new.fit(text, ROOM - INSET * 2.0)?;
+            match old {
+                Some(old) => *old = new,
+                None => self.fields.push(new),
+            }
+        }
+        Ok(())
+    }
+
+    /// 某一項的格子
+    fn field(&mut self, item: usize) -> Option<&mut Field> {
+        let Some(Control::Field { key, .. }) = self.control(item) else {
+            return None;
+        };
+        let key = key.clone();
+        self.fields.iter_mut().find(|f| f.key == key)
+    }
+
+    /// 正在打字的格子
+    fn typing(&mut self) -> Option<&mut Field> {
+        match self.focus {
+            Some(Spot::Item(i, _)) => self.field(i),
+            _ => None,
+        }
+    }
+
+    /// 改正在打字的格子；內容變了就回傳要送出的
+    fn edit(
+        &mut self,
+        text: &Rasterizer,
+        change: impl FnOnce(&mut Field) -> Result<()>,
+    ) -> Result<Option<String>> {
+        let Some(field) = self.typing() else {
+            return Ok(None);
+        };
+        let old = field.text.clone();
+        change(field)?;
+        field.fit(text, ROOM - INSET * 2.0)?;
+        Ok((field.text != old).then(|| format!("{}={}", field.key, field.text)))
+    }
+
+    /// 滑鼠按下去：格子要馬上可以打字，其他的不顯示鍵盤的框線
+    fn press(&mut self, spot: Option<Spot>, x: f32, text: &Rasterizer) -> Result<()> {
+        self.focus = None;
+        let Some(spot @ Spot::Item(i, _)) = spot else {
+            return Ok(());
+        };
+        let left = self.stop(spot).map_or(0.0, |s| s.rect.x) + INSET;
+        if self.field(i).is_some() {
+            self.focus = Some(spot);
+            self.edit(text, |f| f.point(x - left, text))?;
+        }
+        Ok(())
     }
 
     /// 現在看到的樣子：固定的部分、會捲動的部分
@@ -565,7 +709,10 @@ impl Desk {
         // 拖滑桿時要緊跟著滑鼠
         self.animate(now, 0.0, if sliding { 0.06 } else { 0.26 });
         self.page = arrange(&view, self.tab, text)?;
+        self.fill_fields(&view, text)?;
         self.view = view;
+        // 清單變短時不要停在空白的地方
+        self.scroll_to(self.scroll.get(now + 1.0), now, 0.18);
         // 項目變少時，原本的位置可能已經不在了
         self.focus = self.focus.filter(|f| self.stop(*f).is_some());
         Ok(())
@@ -638,6 +785,7 @@ impl Desk {
             }
             Spot::Item(i, k) => match self.control(i) {
                 Some(Control::Options(choices)) => choices.get(k).map(|c| c.id.clone()),
+                Some(Control::Rows(rows)) => rows.get(k).map(|r| r.id.clone()),
                 Some(Control::Switch { id, .. }) => Some(id.clone()),
                 _ => None,
             },
@@ -704,6 +852,14 @@ impl Desk {
                         Spot::Item(n - 1, on.unwrap_or(0))
                     }
                 });
+                // 沒有東西可以選的項目跳過
+                if self.focus.is_some_and(|f| self.stop(f).is_none()) {
+                    return self.key(key, text, now);
+                }
+                self.edit(text, |f| {
+                    f.select_all();
+                    Ok(())
+                })?;
             }
             (Key::Move(by), Spot::Tab(i)) => {
                 let to = (i as isize + by).clamp(0, self.view.tabs.len() as isize - 1) as usize;
@@ -718,6 +874,11 @@ impl Desk {
                     if self.stop(to).is_some() {
                         self.focus = Some(to);
                     }
+                }
+            }
+            (Key::Enter, Spot::Item(i, _)) if self.field(i).is_some() => {
+                if let Some(Control::Field { enter, .. }) = self.control(i) {
+                    out = Some(enter.clone());
                 }
             }
             (Key::Enter, spot) => out = self.act(spot, text, now)?,
@@ -736,6 +897,24 @@ impl Desk {
             }
         }
         Ok(out)
+    }
+
+    /// 這個位置是格子的話，它的內容和是不是正在打字
+    fn typed(&self, spot: Spot) -> Option<(&Field, bool)> {
+        let Spot::Item(i, _) = spot else { return None };
+        let Some(Control::Field { key, .. }) = self.control(i) else {
+            return None;
+        };
+        let field = self.fields.iter().find(|f| f.key == *key)?;
+        Some((field, self.focus == Some(spot)))
+    }
+
+    /// 游標在視窗裡的位置，給輸入法用
+    fn caret(&self, now: f64) -> Option<(f32, f32)> {
+        let spot = self.focus?;
+        let (field, _) = self.typed(spot)?;
+        let rect = self.place(self.stop(spot)?, now);
+        Some((rect.x + INSET + field.caret, rect.y + 5.0))
     }
 
     fn picture(
@@ -793,9 +972,19 @@ impl Desk {
                 _ => &mut frame,
             };
             let slider = match stop.spot {
-                Spot::Item(i, _) => matches!(self.control(i), Some(Control::Slider { .. })),
+                Spot::Item(i, _) => matches!(
+                    self.control(i),
+                    Some(Control::Slider { .. } | Control::Field { .. })
+                ),
                 _ => false,
             };
+            if let Some((field, on)) = self.typed(stop.spot) {
+                let k = match self.turned == 0.0 {
+                    true => 1.0,
+                    false => self.change.get(now),
+                };
+                write(to, field, rect, (on, k), now);
+            }
             let light = self.lit.iter().find(|l| l.0 == stop.spot);
             let light = light.map_or(0.0, |l| l.1.get(now));
             if light > 0.0 && !slider {
@@ -846,6 +1035,29 @@ impl Desk {
     }
 }
 
+/// 畫格子裡的字、全選的底色和一閃一閃的游標
+fn write(to: &mut Vec<Mark>, field: &Field, rect: Rect, (on, k): (bool, f32), now: f64) {
+    let left = rect.x + INSET;
+    if on && field.all {
+        let back = Rect::new(left - 2.0, rect.y + 5.0, field.caret + 4.0, rect.h - 10.0);
+        to.push(fill(back, 3.0, WHITE, 0.28 * k));
+    }
+    if !field.shown.is_empty() {
+        let style = field::style();
+        to.push(Mark::Word {
+            at: (left, rect.y + (rect.h - style.size * style.leading) / 2.0),
+            text: field.shown.clone(),
+            style,
+            color: WHITE,
+            alpha: 0.95 * k,
+        });
+    }
+    if on && !field.all && now.rem_euclid(1.06) < 0.6 {
+        let line = Rect::new(left + field.caret, rect.y + 7.0, 1.5, rect.h - 14.0);
+        to.push(fill(line, 0.0, WHITE, k));
+    }
+}
+
 /// 測試用：某一頁完全展開的樣子
 #[cfg(any(test, feature = "testing"))]
 pub fn sample_picture(text: &Rasterizer, view: View, tab: usize, scale: f32) -> Picture {
@@ -877,6 +1089,10 @@ struct State {
     begun: bool,
     leaving: bool,
     last: Option<Picture>,
+    /// 輸入法開著，以及上次放在哪裡
+    ime: Option<(i32, i32)>,
+    /// 一個字分成兩半送來時，先到的那一半
+    half: Option<u16>,
 }
 
 impl State {
@@ -906,7 +1122,10 @@ impl State {
             );
         }
         Ok(Self {
-            behind: Behind::new(hwnd),
+            behind: {
+                field::allow_ime(hwnd, false);
+                Behind::new(hwnd)
+            },
             hwnd,
             shared,
             picked,
@@ -920,6 +1139,8 @@ impl State {
             begun: false,
             leaving: false,
             last: None,
+            ime: None,
+            half: None,
         })
     }
 
@@ -961,8 +1182,80 @@ impl State {
         self.card.go(0.0, self.now(), 0.18);
     }
 
+    /// 正在打字時的按鍵；回傳 false 代表和平常一樣處理
+    fn type_key(&mut self, code: VIRTUAL_KEY) -> Result<bool> {
+        let control = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+        let pasted = match code {
+            VK_V if control => field::clipboard(self.hwnd),
+            _ => None,
+        };
+        let id = self.desk.edit(&self.painter.text, |f| {
+            match code {
+                VK_LEFT => f.step(-1),
+                VK_RIGHT => f.step(1),
+                VK_HOME => f.end(false),
+                VK_END => f.end(true),
+                VK_BACK => f.erase(true),
+                VK_DELETE => f.erase(false),
+                VK_A if control => f.select_all(),
+                _ => {
+                    if let Some(words) = &pasted {
+                        f.insert(words);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        self.send(id);
+        // 這幾個鍵和平常一樣，其他的留給 WM_CHAR
+        Ok(![VK_ESCAPE, VK_TAB, VK_RETURN, VK_UP, VK_DOWN].contains(&code))
+    }
+
+    fn type_char(&mut self, unit: u16) -> Result<()> {
+        let units = match (unit, self.half.take()) {
+            (0xd800..=0xdbff, _) => {
+                self.half = Some(unit);
+                return Ok(());
+            }
+            (_, Some(first)) => vec![first, unit],
+            _ => vec![unit],
+        };
+        let words = String::from_utf16_lossy(&units);
+        // 退格、Enter 和 Ctrl 組合鍵也會送來
+        if words.chars().any(char::is_control) {
+            return Ok(());
+        }
+        let id = self.desk.edit(&self.painter.text, |f| {
+            f.insert(&words);
+            Ok(())
+        })?;
+        self.send(id);
+        Ok(())
+    }
+
+    /// 輸入法只在打字時開，選字的視窗跟著游標
+    fn follow_ime(&mut self, now: f64) {
+        let at = self.desk.caret(now).map(|(x, y)| {
+            let px = |v: f32| (v * self.scale).round() as i32;
+            (px(x), px(y))
+        });
+        if at == self.ime {
+            return;
+        }
+        if at.is_some() != self.ime.is_some() {
+            field::allow_ime(self.hwnd, at.is_some());
+        }
+        if let Some(at) = at {
+            field::place_ime(self.hwnd, at);
+        }
+        self.ime = at;
+    }
+
     fn key(&mut self, code: u16) -> Result<()> {
         let back = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+        if self.desk.typing().is_some() && self.type_key(VIRTUAL_KEY(code))? {
+            return Ok(());
+        }
         let key = match VIRTUAL_KEY(code) {
             VK_ESCAPE => {
                 self.leave();
@@ -1022,6 +1315,7 @@ impl Content for State {
             self.begun = true;
             self.card.go(1.0, now, 0.25);
         }
+        self.follow_ime(now);
         let size = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
         let over = frame::cursor(self.hwnd).and_then(|p| self.desk.spot_at(self.at(p), now));
         let picture = self
@@ -1053,6 +1347,7 @@ impl Content for State {
             WM_SETCURSOR => {
                 let at = frame::cursor(self.hwnd).map(|p| self.at(p));
                 let shape = match at.and_then(|at| self.desk.spot_at(at, now)) {
+                    Some(spot) if self.desk.typed(spot).is_some() => IDC_IBEAM,
                     Some(_) => IDC_HAND,
                     None => IDC_ARROW,
                 };
@@ -1067,9 +1362,11 @@ impl Content for State {
             WM_LBUTTONDOWN => {
                 SetCapture(self.hwnd);
                 let at = self.at(frame::point(l));
-                self.desk.focus = None;
                 self.desk.sent.clear();
                 self.desk.down = self.desk.spot_at(at, now);
+                if let Err(e) = self.desk.press(self.desk.down, at.0, &self.painter.text) {
+                    eprintln!("設定視窗的游標放不進去：{e}");
+                }
                 let id = self.desk.slide(at.0);
                 self.send(id);
             }
@@ -1095,6 +1392,11 @@ impl Content for State {
             WM_KEYDOWN => {
                 if let Err(e) = self.key(w.0 as u16) {
                     eprintln!("設定視窗換頁失敗：{e}");
+                }
+            }
+            WM_CHAR => {
+                if let Err(e) = self.type_char(w.0 as u16) {
+                    eprintln!("設定視窗打不了字：{e}");
                 }
             }
             WM_CLOSE => self.leave(),
@@ -1197,6 +1499,81 @@ mod tests {
         assert_eq!(desk.focus, Some(Spot::Tab(0)));
         key(&mut desk, Key::Move(1));
         assert_eq!((desk.tab, desk.scroll.get(1e6)), (1, 0.0));
+    }
+
+    #[test]
+    fn typing_into_a_field_and_picking_from_a_list() {
+        let bench = Bench::new();
+        let text = &bench.painter.text;
+        let view = |value: &str, rows: usize| View {
+            title: "找".into(),
+            tabs: vec![Tab {
+                name: "搜尋".into(),
+                items: vec![
+                    item(
+                        "歌名",
+                        Control::Field {
+                            key: "title".into(),
+                            value: value.into(),
+                            enter: "search".into(),
+                        },
+                    ),
+                    item("", Control::Options(vec![])),
+                    item(
+                        "",
+                        Control::Rows(
+                            (0..rows)
+                                .map(|i| Row {
+                                    title: format!("第 {i} 首"),
+                                    note: "很長的說明".repeat(30),
+                                    id: format!("pick={i}"),
+                                    on: i == 0,
+                                })
+                                .collect(),
+                        ),
+                    ),
+                ],
+            }],
+        };
+        let mut desk = Desk::new(view("舊歌", 0), HEIGHT, text).unwrap();
+        let spot = Spot::Item(0, 0);
+        let rect = desk.stop(spot).unwrap().rect;
+        // 沒有點格子時打的字不算
+        let add = |desk: &mut Desk, words: &str| {
+            desk.edit(text, |f| {
+                f.insert(words);
+                Ok(())
+            })
+            .unwrap()
+        };
+        assert_eq!(add(&mut desk, "x"), None);
+        desk.press(Some(spot), rect.x + 300.0, text).unwrap();
+        assert_eq!(add(&mut desk, "=1").as_deref(), Some("title=舊歌=1"));
+        assert!(desk.caret(0.0).unwrap().0 > rect.x + INSET);
+        // 搜尋結果出來時，打到一半的字還在
+        desk.set(view("舊歌", 20), text, 1.0).unwrap();
+        assert_eq!(desk.typing().unwrap().text, "舊歌=1");
+        let enter = desk.key(Key::Enter, text, 2.0).unwrap();
+        assert_eq!(enter.as_deref(), Some("search"));
+        // 沒有選項的那一項會跳過
+        desk.key(Key::Next(1), text, 3.0).unwrap();
+        assert_eq!(desk.focus, Some(Spot::Item(2, 0)));
+        for i in 1..20 {
+            desk.key(Key::Move(1), text, 3.0 + i as f64).unwrap();
+        }
+        let picked = desk.key(Key::Enter, text, 30.0).unwrap();
+        assert_eq!(picked.as_deref(), Some("pick=19"));
+        let last = desk.place(desk.stop(Spot::Item(2, 19)).unwrap(), 31.0);
+        assert!(last.y + last.h <= desk.body().y + desk.body().h);
+        // 換歌：重新填，清單沒了就捲回去
+        desk.set(view("新歌", 0), text, 40.0).unwrap();
+        assert_eq!((desk.fields[0].text.as_str(), desk.focus), ("新歌", None));
+        assert_eq!(desk.scroll.get(41.0), 0.0);
+        // 按別的地方就不打了
+        desk.press(Some(spot), rect.x, text).unwrap();
+        assert!(desk.typing().is_some());
+        desk.press(None, 0.0, text).unwrap();
+        assert!(desk.typing().is_none() && desk.caret(42.0).is_none());
     }
 
     #[test]
@@ -1304,5 +1681,44 @@ mod tests {
         wait();
         assert!(!panel.alive() && !unsafe { IsWindow(Some(hwnd)).as_bool() });
         assert!(picks.recv().is_err());
+    }
+
+    /// 同上，會跳出視窗：真的打字進去，也試試分成兩半送來的字
+    #[test]
+    #[ignore]
+    fn real_typing() {
+        let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").into();
+        let field = Control::Field {
+            key: "title".into(),
+            value: "歌".into(),
+            enter: "search".into(),
+        };
+        let view = View {
+            title: "找".into(),
+            tabs: vec![Tab {
+                name: "搜尋".into(),
+                items: vec![item("歌名", field)],
+            }],
+        };
+        let (panel, picks) = Panel::open(fonts, view).unwrap();
+        let hwnd = HWND(panel.hwnd as _);
+        let post =
+            |msg, w: usize| unsafe { PostMessageW(Some(hwnd), msg, WPARAM(w), LPARAM(0)).unwrap() };
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        // 第一次 Tab 停在分頁，第二次才到格子，內容全選
+        for key in [VK_TAB, VK_TAB, VK_END] {
+            post(WM_KEYDOWN, key.0 as usize);
+        }
+        for unit in "曲😀".encode_utf16() {
+            post(WM_CHAR, unit as usize);
+        }
+        post(WM_KEYDOWN, VK_BACK.0 as usize);
+        post(WM_KEYDOWN, VK_RETURN.0 as usize);
+        let time = std::time::Duration::from_secs(2);
+        for expected in ["title=歌曲", "title=歌曲😀", "title=歌曲", "search"] {
+            assert_eq!(picks.recv_timeout(time).as_deref(), Ok(expected));
+        }
+        post(WM_KEYDOWN, VK_ESCAPE.0 as usize);
+        assert!(picks.recv_timeout(time).is_err());
     }
 }

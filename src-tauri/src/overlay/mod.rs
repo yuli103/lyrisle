@@ -708,6 +708,9 @@ impl Screen {
             self.reveal(old.as_ref().map(|l| &l.surface));
             return false;
         }
+        if let Err(e) = self.look_wide() {
+            eprintln!("動畫開始時玻璃看不到後面：{e}");
+        }
         self.watch_behind(glass, now);
         let veiled = old.is_some();
         let made = self.try_leave(old, line, to, now);
@@ -719,6 +722,26 @@ impl Screen {
             self.reveal(None);
         }
         self.leap.is_some()
+    }
+
+    /// 動畫畫在整個螢幕上，玻璃的字一開始還要折射後面，所以先拿整個螢幕的畫面
+    fn look_wide(&mut self) -> windows::core::Result<()> {
+        let wanted = |p: &Picture| !p.refract && p.texts.iter().any(|t| t.paint.glass);
+        let (Some((painter, _)), Some(capture)) = (&mut self.parts, &self.capture) else {
+            return Ok(());
+        };
+        if !self.last.as_ref().is_some_and(wanted) {
+            return Ok(());
+        }
+        let (Some(monitor), Some(screen)) = (self.window.here(), capture.screen()?) else {
+            return Ok(());
+        };
+        let area = monitor.full;
+        let at = (area.x - capture.origin.0, area.y - capture.origin.1);
+        painter.glass.take(&screen, at, (area.width, area.height))?;
+        // 換回自己的視窗時要重新拿
+        self.seen = None;
+        Ok(())
     }
 
     /// 換回自己的視窗；from 是動畫畫在哪裡，已經放掉的話是 None

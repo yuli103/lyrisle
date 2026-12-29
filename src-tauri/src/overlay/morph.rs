@@ -69,9 +69,22 @@ fn carried(text: &Text, place: &Place, px: (f32, f32), fade: f32) -> Text {
     out.paint.opacity *= fade;
     let shift = [x, y, x, y];
     out.paint.clip = std::array::from_fn(|i| text.paint.clip[i] * zoom + shift[i]);
-    // 兩邊的背景不一樣，途中先用一般樣式
-    out.paint.glass = false;
     out
+}
+
+/// 玻璃的字變成一般樣式，走了 k。一般的疊在上面，兩層合起來一直一樣濃，不會中途變淡
+pub fn frost(mut text: Text, k: f32, out: &mut Vec<Text>) {
+    if text.paint.glass && k < 1.0 {
+        let mut glass = text.clone();
+        let whole = text.paint.opacity;
+        glass.paint.opacity = whole * (1.0 - k) / (1.0 - whole * k).max(0.001);
+        out.push(glass);
+        text.paint.opacity *= k;
+    }
+    text.paint.glass = false;
+    if text.paint.opacity > 0.0 || k >= 1.0 {
+        out.push(text);
+    }
 }
 
 fn moved(bar: &Bar, (x, y): (f32, f32), fade: f32) -> Bar {
@@ -124,20 +137,25 @@ pub fn blend(
             (yw, yh),
         ))
     });
+    // 兩邊的背景不一樣，途中用一般樣式；一開始還是玻璃，慢慢變過去
+    let plain = (k / 0.6).clamp(0.0, 1.0);
     let mut texts: Vec<Text> = Vec::new();
     for t in from
         .texts
         .iter()
         .filter(|t| pair.is_none_or(|p| !std::ptr::eq(*t, p.0)))
     {
-        texts.push(carried(t, &place_a, (scale, from.scale), leave));
+        let t = carried(t, &place_a, (scale, from.scale), leave);
+        frost(t, plain, &mut texts);
     }
     for t in to
         .texts
         .iter()
         .filter(|t| pair.is_none_or(|p| !std::ptr::eq(*t, p.1)))
     {
-        texts.push(carried(t, &place_b, (scale, scale), enter));
+        let mut t = carried(t, &place_b, (scale, scale), enter);
+        t.paint.glass = false;
+        texts.push(t);
     }
     if let Some((x, y, x_size, y_size)) = pair {
         let middle = |t: &Text, (w, h): (f32, f32), at: (i32, i32)| {
@@ -169,10 +187,10 @@ pub fn blend(
         line.paint.snow = mix(x.paint.snow, y.paint.snow);
         line.paint.ground = std::array::from_fn(|i| mix(x.paint.ground[i], y.paint.ground[i]));
         line.paint.panel = mix(x.paint.panel, y.paint.panel);
-        line.paint.glass = false;
+        line.paint.glass = x.paint.glass;
         line.paint.clip = [0.0, 0.0, f32::MAX, f32::MAX];
         line.paint.fade = [0.0; 4];
-        texts.push(line);
+        frost(line, plain, &mut texts);
     }
     let zoomed = |art: &Art, place: &Place, own: f32| {
         let place = Place {
@@ -219,9 +237,12 @@ pub fn blend(
         let own = (a.at.0 as f32 / from.scale, a.at.1 as f32 / from.scale);
         moved(bar, own, controls)
     });
+    // 原本折射的是自己畫的背景，變成一般樣式之前都要繼續
+    let refract = from.refract && texts.iter().any(|t| t.paint.glass);
     Picture {
         size,
         scale,
+        refract,
         color: std::array::from_fn(|i| mix(from.color[i], to.color[i])),
         ground: std::array::from_fn(|i| mix(from.ground[i], to.ground[i])),
         panel: mix(from.panel * from.opacity, to.panel * to.opacity),

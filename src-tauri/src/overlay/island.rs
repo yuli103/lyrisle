@@ -3,12 +3,12 @@
 use super::{
     geometry::{Toolbar, View, ROUND},
     scene::{message, ripple, song, Scene},
-    tactical::wings,
+    tactical::Strip,
 };
 use crate::render::{
     fonts::face,
     glass::Paint,
-    painter::{label_style, Picture, Rect, Sheet, Text},
+    painter::{label_style, Picture, Rect, Text},
     text::{Rasterizer, Style},
     tween::Tween,
 };
@@ -18,6 +18,9 @@ use lyrics::timing::is_japanese;
 const GAP: f32 = 8.0;
 const HIGH: f32 = 9.0;
 const WIDE: f32 = 24.0;
+/// 戰術介面展開時，上面那排標籤多高；斜切的角多大
+const HEAD: f32 = 17.0;
+const CUT: f32 = 9.0;
 /// 滑鼠停多久才展開，只是經過時不要擋路；離開後多久收起
 const OPEN: f64 = 0.12;
 const CLOSE: f64 = 0.3;
@@ -230,6 +233,9 @@ impl Scene {
             let most = b.0.max(c.0) + WIDE * 2.0;
             w = w.max(most).max(bar.rect.w + 12.0);
             h += gap_b + b.1 + gap_c + c.1 + bar.rect.h - 4.0;
+            if self.settings.tactical {
+                h += HEAD;
+            }
         }
         self.view = View {
             w: cw,
@@ -287,13 +293,21 @@ impl Scene {
         let up = (island.gap.get(now) + h - peek) * island.tuck.get(now);
         let rect = Rect::new((cw - w) / 2.0, island.gap.get(now) - up, w, h);
         island.rect = rect;
-        let radius = island.round.get(now).min(h / 2.0);
+        // 戰術介面沒有圓角：膠囊變成斜切兩個角，圓角變成直角
+        let there = self.tactical.there(now);
+        let radius = island.round.get(now).min(h / 2.0) * (1.0 - there);
+        let cut = match self.settings.island_shape.as_str() {
+            "pill" => CUT * there,
+            _ => 0.0,
+        };
         // 貼齊上緣時，上面的圓角藏在螢幕外
         let frame = match notch {
             true => Rect::new(rect.x, rect.y - radius, rect.w, rect.h + radius),
             false => rect,
         };
         let shown = island.open.get(now);
+        // 目前這句讓開上面那排標籤
+        let head = HIGH + HEAD * shown * there;
 
         // ---------- 底色和字 ----------
         self.animate(now);
@@ -347,7 +361,7 @@ impl Scene {
             style: main,
             at: (
                 (cw * s - mw * zoom) / 2.0,
-                (rect.y + HIGH) * s + mh * (1.0 - zoom) / 2.0 + (1.0 - came) * em * 0.8,
+                (rect.y + head) * s + mh * (1.0 - zoom) / 2.0 + (1.0 - came) * em * 0.8,
             ),
             paint: Paint {
                 opacity: came,
@@ -366,7 +380,7 @@ impl Scene {
             texts.push(line);
         }
         if shown > 0.0 {
-            let mut y = rect.y + HIGH + a.1 + gap_b;
+            let mut y = rect.y + head + a.1 + gap_b;
             let parts = [(&key.note, chinese, b, 0.8), (&key.next, plain, c, 0.5)];
             for (i, (words, style, (w, h), alpha)) in parts.into_iter().enumerate() {
                 if !words.is_empty() {
@@ -410,16 +424,17 @@ impl Scene {
             ..b
         });
 
-        let there = self.tactical.there(now);
-        let decor = (there > 0.0).then(|| Sheet {
-            clip: frame,
-            opacity: 1.0,
-            marks: wings(
-                &Rect::new(rect.x, rect.y, rect.w, a.1 + HIGH * 2.0),
-                color,
-                there,
-            ),
-            ..Default::default()
+        let state = self.state(now);
+        let strip = Strip {
+            frame: rect,
+            cut,
+            line: Rect::new(rect.x, rect.y + head - HIGH, rect.w, a.1 + HIGH * 2.0),
+            solid: self.panel.get(now),
+            open: shown,
+            state: &state,
+        };
+        let decor = self.tactical.strip(&strip, now, &|words, style| {
+            text.measure(words, style).unwrap_or_default()
         });
         Picture {
             size,
@@ -430,9 +445,11 @@ impl Scene {
             backdrop: self.backdrop.get(now),
             past: self.turned.get(now),
             frame: Some((frame, radius)),
+            cut,
+            sharp: there > 0.5,
             radius: 14.0,
             opacity: 1.0,
-            decor: decor.into_iter().collect(),
+            decor,
             texts,
             bar,
             ..Default::default()

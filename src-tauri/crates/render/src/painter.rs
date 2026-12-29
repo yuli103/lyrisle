@@ -7,6 +7,7 @@ use super::{
     text::{Rasterizer, Style, REACH},
     Gpu,
 };
+use std::mem::ManuallyDrop;
 use windows::{
     core::{Interface, Result},
     Win32::{
@@ -116,6 +117,8 @@ pub struct Picture {
     pub opacity: f32,
     /// 底色和背景只占這個範圍，以及圓角多大；None 是整個視窗
     pub frame: Option<(Rect, f32)>,
+    /// 底色的左上角和右下角斜切多少，0 是不切
+    pub cut: f32,
     /// 畫好的東西整個縮放和平移，出現和離開時用
     pub place: Place,
     /// 封面、按鈕和工具列都是直角
@@ -141,12 +144,20 @@ pub struct Sheet {
     pub marks: Vec<Mark>,
     /// 換樣子時跟著什麼移動
     pub on: Anchor,
+    /// 標籤或時間軸占的範圍，換樣子時從這裡走到新的範圍
+    pub span: Rect,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Anchor {
     #[default]
     Frame,
+    /// 上面那排標籤
+    Head,
+    /// 時間軸
+    Time,
+    /// 時間軸上面的字
+    Foot,
     /// 封面
     Art,
     /// 正在唱的那句
@@ -229,6 +240,8 @@ pub struct Bar {
     pub round: f32,
     pub opacity: f32,
     pub progress: f32,
+    /// 進度線的不透明度；戰術介面有自己的時間軸，就不用這條
+    pub track: f32,
     pub labels: Vec<Label>,
     pub buttons: Vec<Button>,
 }
@@ -522,7 +535,7 @@ impl Painter {
             let (round, bevel) = (p.radius * self.base.zoom, 13.0 * self.base.zoom);
             self.glass.slab(rect, round, bevel, &paint)
         };
-        self.session(|s| s.back(p, !slab))?;
+        self.session(|s| s.within(p, |s| s.back(p, !slab)))?;
         let behind = p.refract.then(|| Back {
             size: p.size,
             scale: p.scale,
@@ -634,6 +647,45 @@ impl Painter {
             self.canvas.EndDraw(None, None)?;
             drawn
         }
+    }
+
+    /// 斜切兩個角的底色：draw 畫的東西只留在切過的範圍裡
+    fn within(&mut self, p: &Picture, draw: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        let Some((r, _)) = p.frame.filter(|_| p.cut > 0.0) else {
+            return draw(self);
+        };
+        let cut = p.cut.min(r.w / 2.0).min(r.h / 2.0);
+        let (right, bottom) = (r.x + r.w, r.y + r.h);
+        unsafe {
+            let path = self.canvas.GetFactory()?.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            sink.BeginFigure(Vector2::new(r.x + cut, r.y), D2D1_FIGURE_BEGIN_FILLED);
+            for (x, y) in [
+                (right, r.y),
+                (right, bottom - cut),
+                (right - cut, bottom),
+                (r.x, bottom),
+                (r.x, r.y + cut),
+            ] {
+                sink.AddLine(Vector2::new(x, y));
+            }
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            let mut layer = D2D1_LAYER_PARAMETERS1 {
+                contentBounds: r.d2d(),
+                geometricMask: ManuallyDrop::new(Some(path.cast()?)),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+            };
+            self.canvas.PushLayer(&layer, None);
+            ManuallyDrop::drop(&mut layer.geometricMask);
+        }
+        let done = draw(self);
+        unsafe { self.canvas.PopLayer() };
+        done
     }
 
     fn fill(&self, rect: &Rect, radius: f32, color: [f32; 3], alpha: f32) {
@@ -896,9 +948,10 @@ impl Painter {
             track.w = bar.rect.w - bar.round * 2.0;
             track.y = bar.rect.y + bar.rect.h - 5.0;
         }
-        self.fill(&track, 1.0, [1.0; 3], 0.14 * alpha);
+        let shown = alpha * bar.track;
+        self.fill(&track, 1.0, [1.0; 3], 0.14 * shown);
         track.w *= bar.progress;
-        self.fill(&track, 1.0, p.color, alpha);
+        self.fill(&track, 1.0, p.color, shown);
 
         for l in &bar.labels {
             self.label(&l.text, &l.rect, l.center, [1.0; 3], l.opacity * alpha)?;

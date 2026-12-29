@@ -15,6 +15,8 @@ pub struct View {
     pub island: bool,
     /// 想在旁邊一直放著封面
     pub side: bool,
+    /// 小視窗的上下緣留給戰術介面的標籤和時間軸
+    pub strips: bool,
 }
 
 /// 工具列上的按鈕，依出現的順序
@@ -213,6 +215,8 @@ pub struct Credit {
 
 /// 小視窗的封面和歌詞之間，收放按鈕放在這裡
 const GAP: f32 = 28.0;
+/// 比這個還矮的視窗放不下戰術介面的時間軸
+pub const LOW: f32 = 70.0;
 /// 浮動的工具列：圓角、離螢幕下緣多遠
 pub const ROUND: f32 = 18.0;
 const FLOAT: f32 = 22.0;
@@ -337,6 +341,16 @@ impl View {
         room
     }
 
+    /// 戰術介面：上緣放得下一排標籤
+    pub fn headed(&self) -> bool {
+        self.strips && !self.full && self.h >= 160.0 && (self.w > 240.0 || !self.vertical)
+    }
+
+    /// 戰術介面：下緣的時間軸上面，還放得下時間和第幾句
+    pub fn footed(&self) -> bool {
+        self.headed() && !self.vertical && self.h >= 240.0 && self.w > 480.0
+    }
+
     /// 沒有封面時歌詞的範圍
     fn room(&self) -> Rect {
         if self.full {
@@ -362,7 +376,14 @@ impl View {
             (true, true) => 38.0,
             (true, false) => 50.0,
         };
-        self.inset(edge, side, bar)
+        let top = if self.headed() { 24.0 } else { edge };
+        // 字不能碰到時間軸
+        let foot = match self.strips && self.h >= LOW {
+            true if self.footed() => 12.0,
+            true => 9.0,
+            false => 0.0,
+        };
+        self.inset(top, side, bar + foot)
     }
 
     pub fn cover(&self) -> Rect {
@@ -620,7 +641,12 @@ impl View {
         };
         let room = self.room();
         // 小視窗的邊緣太窄時會蓋到歌詞，只能從設定收放
-        let margin = if above { room.y } else { room.x };
+        let margin = match (above, self.vertical) {
+            // 那裡是戰術介面的標籤
+            (true, false) if self.headed() => 0.0,
+            (true, _) => room.y,
+            _ => room.x,
+        };
         if !self.unlocked || self.bar_on_hover() && !self.full || margin < edge + thick {
             return None;
         }
@@ -805,6 +831,7 @@ mod tests {
                     full: true,
                     side,
                     island: false,
+                    strips: true,
                 };
                 let stage = view.stage();
                 assert!(stage.x >= 0.0 && stage.x + stage.w <= w && stage.h <= h);

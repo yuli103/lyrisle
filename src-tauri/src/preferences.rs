@@ -83,6 +83,12 @@ const ISLAND_SHAPES: [(Words, &str); 3] = [
     (["圓角", "Rounded", "角丸"], "round"),
     (["貼齊上緣", "Attached to top", "上端に密着"], "notch"),
 ];
+/// 戰術介面沒有圓角，同樣三種選擇換成斜切和直角
+const CUT_SHAPES: [(Words, &str); 3] = [
+    (["斜切角", "Cut corners", "角カット"], "pill"),
+    (["直角", "Square", "直角"], "round"),
+    (["貼齊上緣", "Attached to top", "上端に密着"], "notch"),
+];
 const ISLAND_HIDES: [(Words, &str); 3] = [
     (["不隱藏", "Never", "隠さない"], "never"),
     (["沒有歌詞時", "When no lyrics", "歌詞がないとき"], "idle"),
@@ -435,7 +441,14 @@ fn view(
         item(
             tr(["形狀", "Shape", "形"]),
             "",
-            options("islandShape", &ISLAND_SHAPES, &s.island_shape),
+            options(
+                "islandShape",
+                match s.tactical {
+                    true => &CUT_SHAPES,
+                    false => &ISLAND_SHAPES,
+                },
+                &s.island_shape,
+            ),
         ),
         item(
             tr(["字級", "Text size", "文字サイズ"]),

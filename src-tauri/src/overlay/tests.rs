@@ -1068,6 +1068,54 @@ fn previews_of_the_island() {
     }
 }
 
+#[test]
+fn every_mode_wears_the_same_marks() {
+    let bench = Bench::new();
+    let has = |p: &Picture, on: Anchor| {
+        let sheets = p.decor.iter().filter(|s| s.on == on);
+        sheets.map(|s| s.marks.len()).sum::<usize>()
+    };
+    let words = |p: &Picture| {
+        let marks = p.decor.iter().flat_map(|s| &s.marks);
+        let words = marks.filter_map(|m| match m {
+            Mark::Word { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        words.collect::<Vec<_>>()
+    };
+    let label = "NOW PLAYING".to_string();
+    for mode in ["window", "full", "island"] {
+        let (p, ..) = looks(&bench, mode, 18.5);
+        assert!(has(&p, Anchor::Frame) > 0, "{mode} 沒有邊框");
+        assert!(has(&p, Anchor::Time) > 0, "{mode} 沒有時間軸");
+        assert!(has(&p, Anchor::Line) > 0, "{mode} 沒有標出目前這句");
+        assert!(p.sharp, "{mode} 不是直角");
+        // 時間軸取代了工具列的進度線
+        assert!(p.bar.is_none_or(|b| b.track == 0.0), "{mode}");
+    }
+    assert!(words(&looks(&bench, "window", 18.5).0).contains(&label));
+    assert!(words(&looks(&bench, "full", 18.5).0).contains(&label));
+
+    // 靈動島平常只有一行，展開才寫標籤；改回簡潔就恢復圓角
+    let mut s = scene(island(|_| {}), Status::Ok, noted());
+    let mut last = Picture::default();
+    walk(&bench, &mut s, CANVAS, (4.0, 6.0), |_, p, _| {
+        last = p.clone()
+    });
+    assert!(words(&last).is_empty() && last.cut > 0.0);
+    s.point(Some((390.0, 20.0)), START + 6.0);
+    walk(&bench, &mut s, CANVAS, (6.0, 7.5), |_, p, _| {
+        last = p.clone()
+    });
+    assert!(words(&last).contains(&label));
+    s.settings.tactical = false;
+    walk(&bench, &mut s, CANVAS, (7.5, 9.0), |_, p, _| {
+        last = p.clone()
+    });
+    assert!(last.decor.is_empty() && last.cut == 0.0 && !last.sharp);
+    assert!(last.frame.unwrap().1 > 10.0 && last.bar.unwrap().track == 1.0);
+}
+
 /// 三種樣子在同一個螢幕上的位置和畫面
 fn looks(bench: &Bench, mode: &str, t: f64) -> (Picture, (i32, i32), String) {
     let (s, size, at) = match mode {
@@ -1158,6 +1206,25 @@ fn changing_modes_carries_the_line_across_without_a_jump() {
             for i in 0..=100 {
                 let now = strength(&at(i as f32 / 100.0), &t.text);
                 assert!(now > x.min(y) - 0.01, "{from} {to} {i} {}：{now}", t.text);
+            }
+        }
+        // 途中的箭頭和斜線只有一組，時間軸也走在一起
+        for i in 1..20 {
+            let p = at(i as f32 / 20.0);
+            let lines = p.decor.iter().filter(|s| s.on == Anchor::Line);
+            assert_eq!(lines.count(), 1, "{from} {to} {i}");
+            let tracks = p.decor.iter().filter(|s| s.on == Anchor::Time);
+            let tracks: Vec<Rect> = tracks
+                .filter_map(|s| match s.marks[0] {
+                    Mark::Fill { rect, .. } => Some(rect),
+                    _ => None,
+                })
+                .collect();
+            for t in &tracks {
+                assert!(
+                    (t.y - tracks[0].y).abs() < 2.0,
+                    "{from} {to} {i} {tracks:?}"
+                );
             }
         }
         let pictures = [0.0, 0.25, 0.5, 0.75].map(at);
@@ -1543,6 +1610,38 @@ fn previews_of_the_tactical_look() {
         ),
         ("window", Layout::Classic, false, false, (900, 300), 46.0),
         (
+            "window-cover",
+            Layout::Classic,
+            false,
+            true,
+            (1100, 500),
+            25.0,
+        ),
+        (
+            "window-square",
+            Layout::Classic,
+            false,
+            false,
+            (420, 420),
+            25.0,
+        ),
+        (
+            "window-low",
+            Layout::Classic,
+            false,
+            false,
+            (700, 200),
+            25.0,
+        ),
+        (
+            "window-line",
+            Layout::Classic,
+            false,
+            false,
+            (600, 90),
+            25.0,
+        ),
+        (
             "window-mincho",
             Layout::Mincho,
             false,
@@ -1563,6 +1662,7 @@ fn previews_of_the_tactical_look() {
             tactical: true,
             fullscreen: full,
             side_cover: side,
+            window_cover: side,
             ..settings(layout, css.0 == 340)
         };
         let words = if layout == Layout::Mincho {

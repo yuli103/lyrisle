@@ -552,6 +552,8 @@ impl Scene {
                 island: false,
                 // 沒有歌的時候不用留位置
                 side: s.cover_open() && self.tracker.track.is_some(),
+                // 沒有底色時只標出目前這句，不用讓位
+                strips: s.tactical && (!s.locked || s.locked_backdrop > 0.0),
             },
             scale,
             font: s.face_name().into(),
@@ -1013,6 +1015,25 @@ impl Scene {
         }
     }
 
+    /// 歌曲播到哪裡、第幾句，戰術介面要寫出來的
+    pub(super) fn state(&self, now: f64) -> tactical::State {
+        // 間奏的圓點不算一句
+        let sung = self.stage.rows.iter().filter(|r| !r.line.rest);
+        let starts: Vec<f64> = sung.map(|r| r.line.time).collect();
+        let current = self.stage.current.map_or(0, |i| {
+            let past = self.stage.rows.iter().take(i + 1);
+            past.filter(|r| !r.line.rest).count()
+        });
+        tactical::State {
+            color: self.ink.map(|c| c.get(now)),
+            playing: self.tracker.playing,
+            time: (self.position(now), self.tracker.duration()),
+            line: (current, starts.len()),
+            starts,
+            pixel: 1.0 / self.scale,
+        }
+    }
+
     /// 戰術介面的線條和編號
     fn decor(
         &self,
@@ -1023,20 +1044,17 @@ impl Scene {
         now: f64,
     ) -> Vec<Sheet> {
         let view = &self.view;
-        // 間奏的圓點不算一句
-        let sung = self.stage.rows.iter().filter(|r| !r.line.rest);
-        let starts: Vec<f64> = sung.map(|r| r.line.time).collect();
-        let current = self.stage.current.map_or(0, |i| {
-            let past = self.stage.rows.iter().take(i + 1);
-            past.filter(|r| !r.line.rest).count()
-        });
+        let state = self.state(now);
         let panel = tactical::Panel {
             w: view.w,
             h: view.h,
             full: view.full,
             vertical: view.vertical,
+            headed: view.headed(),
+            footed: view.footed(),
             grow: view.grow(),
             solid: self.panel.get(now),
+            framed: self.corners.get(now) / 0.7,
             floor: match view.unlocked && !view.bar_on_hover() {
                 true => self.toolbar.rect.y,
                 false => view.h,
@@ -1048,12 +1066,7 @@ impl Scene {
                 _ => 0.0,
             },
             targets,
-            color: self.ink.map(|c| c.get(now)),
-            playing: self.tracker.playing,
-            time: (self.position(now), self.tracker.duration()),
-            line: (current, starts.len()),
-            starts: &starts,
-            pixel: 1.0 / self.scale,
+            state: &state,
         };
         // 占滿螢幕時底色一直都在，只有歌詞淡出
         let opacity = if view.full { 1.0 } else { opacity };
@@ -1416,6 +1429,11 @@ impl Scene {
             },
             round: if self.view.full { ROUND } else { 0.0 },
             opacity,
+            // 滑鼠移上去才出現的工具列會蓋住時間軸，才需要自己的
+            track: match self.view.bar_on_hover() && !self.view.full && !self.view.island {
+                true => 1.0,
+                false => 1.0 - self.tactical.there(now),
+            },
             progress: (progress * length).round() / length,
             labels,
             buttons: t

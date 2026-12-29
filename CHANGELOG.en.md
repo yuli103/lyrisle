@@ -4,6 +4,7 @@ English notes start with the first version that has an English interface. Earlie
 
 ## Unreleased
 
+- The tactical look goes further, and the island, the window and full screen now share one design: a status label, a track number, corner marks, a timeline with a tick for every line, and an arrow and slashes on the current line. New cells show how far the current line has gone. The island now has cut or square corners, and a row of labels when it opens. Smaller windows show fewer marks.
 - When entering or leaving full screen, the background no longer runs ahead of its frame. Lyrics, the song title and the cover frame now move straight to their new places instead of showing twice on the way.
 
 ## 2.0.2

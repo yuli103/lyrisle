@@ -23,12 +23,16 @@ impl Shot<'_> {
 
     /// 移到畫布上，單位是畫布的
     fn outer(&self, scale: f32) -> Rect {
-        let own = Place {
+        self.place(scale).rect(&self.frame().0)
+    }
+
+    /// 自己的單位換成畫布的
+    fn place(&self, scale: f32) -> Place {
+        Place {
             x: self.at.0 as f32 / scale,
             y: self.at.1 as f32 / scale,
             zoom: self.picture.scale / scale,
-        };
-        own.rect(&self.frame().0)
+        }
     }
 
     /// 框變成 to 時，裡面的東西要怎麼跟著走
@@ -183,11 +187,7 @@ fn between(a: &Mark, b: &Mark, k: f32) -> Option<Mark> {
 fn joined(a: &Shot, b: &Shot, on: Anchor, scale: f32, k: f32) -> Option<Sheet> {
     let side = |s: &Shot| -> Option<(Vec<Mark>, f32)> {
         let sheet = s.picture.decor.iter().find(|d| d.on == on)?;
-        let own = Place {
-            x: s.at.0 as f32 / scale,
-            y: s.at.1 as f32 / scale,
-            zoom: s.picture.scale / scale,
-        };
+        let own = s.place(scale);
         let mut marks = sheet.marks.clone();
         marks.iter_mut().for_each(|m| m.put(&own));
         Some((marks, sheet.opacity))
@@ -202,6 +202,7 @@ fn joined(a: &Shot, b: &Shot, on: Anchor, scale: f32, k: f32) -> Option<Sheet> {
         opacity: from + (to - from) * k,
         marks: marks?,
         on,
+        ..Default::default()
     })
 }
 
@@ -211,6 +212,55 @@ struct Path<'a> {
     to: &'a Text,
     ends: [((f32, f32), f32); 2],
     sizes: [(f32, f32); 2],
+}
+
+/// 範圍從 from 變成 to 時的線條：長的跟著拉長，粗細和小圖形只照 zoom 放大。
+/// 離邊緣不到 near 的貼著邊緣，其他的照比例走
+fn stretch(mark: &mut Mark, from: &Rect, to: &Rect, zoom: f32, near: f32) {
+    let (sx, sy) = (to.w / from.w, to.h / from.h);
+    // d 是離開頭多遠，回傳新的距離
+    let along = |d: f32, own: f32, now: f32| {
+        if d < near {
+            d * zoom
+        } else if own - d < near {
+            now - (own - d) * zoom
+        } else {
+            d * now / own
+        }
+    };
+    let across = |x: f32| to.x + along(x - from.x, from.w, to.w);
+    let down = |y: f32| to.y + along(y - from.y, from.h, to.h);
+    let ratio = |r: &Rect| {
+        let wide = r.w > from.w * 0.2 || r.w > r.h * 8.0;
+        let tall = r.h > from.h * 0.2 || r.h > r.w * 8.0;
+        (if wide { sx } else { zoom }, if tall { sy } else { zoom })
+    };
+    match mark {
+        Mark::Fill { rect, radius, .. } => {
+            let (kx, ky) = ratio(rect);
+            let (x, y) = (across(rect.x + rect.w / 2.0), down(rect.y + rect.h / 2.0));
+            let (w, h) = (rect.w * kx, rect.h * ky);
+            *rect = Rect::new(x - w / 2.0, y - h / 2.0, w, h);
+            *radius *= zoom;
+        }
+        Mark::Word { at, .. } => *at = (across(at.0), down(at.1)),
+        Mark::Shape { points, .. } => {
+            let far = f32::MAX;
+            let (a, b) = points.iter().fold(((far, far), (-far, -far)), |(a, b), p| {
+                ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1)))
+            });
+            // 整片的亮面跟著拉長，其他的保持形狀
+            let (kx, ky) = match b.1 - a.1 > from.h * 0.5 && from.h > 60.0 {
+                true => (sx, sy),
+                false => (zoom, zoom),
+            };
+            let middle = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            let (x, y) = (across(middle.0), down(middle.1));
+            for p in points {
+                *p = (x + (p.0 - middle.0) * kx, y + (p.1 - middle.1) * ky);
+            }
+        }
+    }
 }
 
 /// k 是走了多少；measure 量文字的寬和高
@@ -392,7 +442,7 @@ pub fn blend(
     let place_of = |on: Anchor, shot: &Shot, side: usize| {
         let own = shot.picture;
         match on {
-            Anchor::Frame => None,
+            Anchor::Frame | Anchor::Head | Anchor::Time | Anchor::Foot => None,
             Anchor::Art => {
                 let (own, now) = (own.art?.rect, art?.rect);
                 (from.art.is_some() && to.art.is_some() && own.w > 0.0).then(|| {
@@ -433,9 +483,10 @@ pub fn blend(
             ..sheet
         })
         .collect();
+    let cut = mix(from.cut * from.scale / scale, to.cut);
     let mut decor = Vec::new();
     for (shot, side, follow, share, words) in [
-        (a, 0, &place_a, 1.0 - k, 1.0 - k * 3.0),
+        (a, 0, &place_a, leave, 1.0 - k * 3.0),
         (b, 1, &place_b, enter, k * 3.0 - 2.0),
     ] {
         let sheets = &shot.picture.decor;
@@ -445,10 +496,63 @@ pub fn blend(
         {
             let mut sheet = sheet.clone();
             let place = place_of(sheet.on, shot, side).unwrap_or(*follow);
+            // 兩邊都有的標籤和時間軸從舊的範圍走到新的，不會變成兩排
+            let other = if side == 0 { b } else { a };
+            let same = |s: &&Sheet| s.on == sheet.on && s.span.w > 0.0 && s.span.h > 0.0;
+            let twin: Option<&Sheet> = other.picture.decor.iter().find(same);
+            let twin = twin.filter(|_| same(&&sheet));
+            let own = shot.frame().0;
+            // 刻度照比例走，標籤貼著兩端
+            let edge = match sheet.on {
+                Anchor::Time => 0.0,
+                _ => sheet.span.w * 0.35,
+            };
+            let (from, to, zoom, near) = match twin {
+                Some(twin) => {
+                    let (x, y) = (
+                        shot.place(scale).rect(&sheet.span),
+                        other.place(scale).rect(&twin.span),
+                    );
+                    let now = if side == 0 {
+                        x.mix(&y, k)
+                    } else {
+                        y.mix(&x, k)
+                    };
+                    (sheet.span, now, now.h / sheet.span.h, edge)
+                }
+                // 只有一邊有的標籤，整排照框的比例放，裡面照自己的大小縮放
+                None if sheet.span.w > 0.0 && sheet.span.h > 0.0 => {
+                    let r = sheet.span;
+                    let (sx, sy) = (frame.w / own.w, frame.h / own.h);
+                    let zoom = sx.min(sy).clamp(0.4, 2.5);
+                    let now = Rect::new(
+                        frame.x + (r.x - own.x) * sx,
+                        frame.y + (r.y - own.y) * sy,
+                        r.w * sx,
+                        r.h * zoom,
+                    );
+                    (r, now, zoom, edge)
+                }
+                None => {
+                    // 斜切的角會慢慢變直，貼著它的線一起縮
+                    let zoom = match shot.picture.cut {
+                        c if c > 0.0 => cut / c,
+                        _ => (frame.w / own.w).min(frame.h / own.h).clamp(0.4, 2.5),
+                    };
+                    (own, frame, zoom, 24.0)
+                }
+            };
             for m in &mut sheet.marks {
-                m.put(&place);
-                if matches!(m, Mark::Word { .. }) {
-                    m.fade(words.max(0.0));
+                match sheet.on {
+                    Anchor::Art | Anchor::Line => m.put(&place),
+                    _ => stretch(m, &from, &to, zoom, near),
+                }
+                if let Mark::Word { style, .. } = m {
+                    // 標籤上的字和標籤一起縮放
+                    style.size *= zoom;
+                    if twin.is_none() {
+                        m.fade(words.max(0.0));
+                    }
                 }
             }
             sheet.clip = frame;
@@ -476,6 +580,7 @@ pub fn blend(
         opacity: 1.0,
         frame: Some((frame, radius)),
         radius,
+        cut,
         art,
         past: to.past,
         decor,

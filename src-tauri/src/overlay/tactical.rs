@@ -3,7 +3,7 @@
 //! 除了換歌和換句，只有時間往前走時才會變，暫停時不用重畫。
 
 use crate::render::{
-    painter::{Mark, Rect, Sheet},
+    painter::{Anchor, Mark, Rect, Sheet},
     tactical::{
         block, brackets, shape, slant, stripes, style, triangle, word, BLACK, SIGNAL, WHITE,
     },
@@ -108,10 +108,10 @@ impl Tactical {
         format!("{:02X}-{:04}", self.code >> 24, self.code % 10_000)
     }
 
-    pub fn sheet(&self, p: &Panel, opacity: f32, now: f64, measure: Measure) -> Option<Sheet> {
+    pub fn sheet(&self, p: &Panel, opacity: f32, now: f64, measure: Measure) -> Vec<Sheet> {
         let opacity = opacity * self.there.get(now);
         if opacity <= 0.0 {
-            return None;
+            return Vec::new();
         }
         let boot = match self.song.is_empty() {
             true => 1.0,
@@ -124,17 +124,29 @@ impl Tactical {
         } else {
             self.window(&mut marks, p, boot, hot, measure);
         }
+        // 封面的角框和目前這句的標記，換樣子時要跟著封面和字走
+        let mut cover = Vec::new();
         if let Some(art) = &p.art {
-            self.cover(&mut marks, p, art, boot, hot);
+            self.cover(&mut cover, p, art, boot, hot);
         }
+        let mut line = Vec::new();
         for t in p.targets.iter().filter(|t| t.focus > 0.0) {
-            target(&mut marks, p, t, hot);
+            target(&mut line, p, t, hot);
         }
-        Some(Sheet {
-            clip: Rect::new(0.0, 0.0, p.w, p.h),
-            opacity,
-            marks,
-        })
+        let all = [
+            (marks, Anchor::Frame),
+            (cover, Anchor::Art),
+            (line, Anchor::Line),
+        ];
+        let sheets = all.into_iter().filter(|s| !s.0.is_empty());
+        sheets
+            .map(|(marks, on)| Sheet {
+                clip: Rect::new(0.0, 0.0, p.w, p.h),
+                opacity,
+                marks,
+                on,
+            })
+            .collect()
     }
 
     /// 占滿螢幕時：格線、大三角、上面的標籤和下面的時間軸
@@ -360,15 +372,14 @@ fn target(to: &mut Vec<Mark>, p: &Panel, t: &Target, hot: [f32; 3]) {
     let solid = p.solid.min(1.0);
     // 沒有底色時，箭頭要有深色的邊才看得清楚
     let mut arrow = |points: [(f32, f32); 3], middle: (f32, f32)| {
-        if solid < 1.0 {
-            let wide = points.map(|(x, y)| {
-                (
-                    middle.0 + (x - middle.0) * 1.5,
-                    middle.1 + (y - middle.1) * 1.5,
-                )
-            });
-            to.push(shape(wide.into(), BLACK, 0.5 * (1.0 - solid) * k));
-        }
+        // 底色夠深時看不見，但仍然放著：換樣子時兩邊的標記數量要一樣才接得起來
+        let wide = points.map(|(x, y)| {
+            (
+                middle.0 + (x - middle.0) * 1.5,
+                middle.1 + (y - middle.1) * 1.5,
+            )
+        });
+        to.push(shape(wide.into(), BLACK, 0.5 * (1.0 - solid) * k));
         to.push(shape(points.into(), hot, k));
     };
     if p.vertical {

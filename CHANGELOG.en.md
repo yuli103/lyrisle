@@ -2,6 +2,10 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
+## Unreleased
+
+- When entering or leaving full screen, the background no longer runs ahead of its frame. Lyrics, the song title and the cover frame now move straight to their new places instead of showing twice on the way.
+
 ## 2.0.2
 
 - New tactical look: frames, numbers, hazard stripes and a timeline mark the song and the current line, and Settings, the tray menu, update cards and the installer share the same style. It is on by default. In Settings under Appearance, you can switch the lyrics back to a plain look and the windows back to liquid glass, separately.

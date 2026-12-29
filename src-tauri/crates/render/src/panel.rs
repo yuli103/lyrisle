@@ -1108,6 +1108,7 @@ impl Desk {
             clip,
             opacity: 1.0,
             marks,
+            ..Default::default()
         };
         Picture {
             size,

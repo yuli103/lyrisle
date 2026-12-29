@@ -209,6 +209,7 @@ fn compose(
             clip: Rect::new(0.0, 0.0, page.size.0, page.size.1),
             opacity: 1.0,
             marks,
+            ..Default::default()
         }],
         ..Default::default()
     }

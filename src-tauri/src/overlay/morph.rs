@@ -1,7 +1,7 @@
-//! 換樣子的途中：從一張畫面連續地變成另一張。底色的框、封面和正在唱的那句會移動、縮放過去，
+//! 換樣子的途中：從一張畫面連續地變成另一張。底色的框、封面和兩邊都有的字會移動、縮放過去，
 //! 其他的字跟著框走，舊的先離開，新的再進來。
 
-use crate::render::painter::{Art, Bar, Mark, Picture, Place, Rect, Text};
+use crate::render::painter::{Anchor, Art, Bar, Mark, Picture, Place, Rect, Sheet, Text};
 
 pub const LENGTH: f64 = 0.62;
 
@@ -96,6 +96,123 @@ fn moved(bar: &Bar, (x, y): (f32, f32), fade: f32) -> Bar {
     out
 }
 
+/// 兩邊都有的字，前面是舊的。正在唱的那句放第一個；
+/// 副歌會重複，所以從那句往前、往後數，第幾次出現的對第幾次出現的
+fn partners<'a>(a: &Shot<'a>, b: &Shot<'a>) -> Vec<(&'a Text, &'a Text)> {
+    let split = |s: &Shot<'a>| {
+        let all: &'a [Text] = &s.picture.texts;
+        let main = s.main();
+        let i = main.and_then(|m| all.iter().position(|t| std::ptr::eq(t, m)));
+        (all, i)
+    };
+    let ((xs, i), (ys, j)) = (split(a), split(b));
+    let (mut out, before, after) = match (i, j) {
+        (Some(i), Some(j)) => (
+            vec![(&xs[i], &ys[j])],
+            (&xs[..i], &ys[..j]),
+            (&xs[i + 1..], &ys[j + 1..]),
+        ),
+        _ => (Vec::new(), (&xs[..0], &ys[..0]), (xs, ys)),
+    };
+    let mut join = |xs: Vec<&'a Text>, mut ys: Vec<&'a Text>| {
+        for x in xs {
+            if let Some(i) = ys.iter().position(|y| y.text == x.text) {
+                out.push((x, ys.remove(i)));
+            }
+        }
+    };
+    join(
+        before.0.iter().rev().collect(),
+        before.1.iter().rev().collect(),
+    );
+    join(after.0.iter().collect(), after.1.iter().collect());
+    out
+}
+
+/// 一個標記走到一半的樣子；種類不同就接不起來
+fn between(a: &Mark, b: &Mark, k: f32) -> Option<Mark> {
+    let mix = |a: f32, b: f32| a + (b - a) * k;
+    let blend = |a: &[f32; 3], b: &[f32; 3]| std::array::from_fn(|i| mix(a[i], b[i]));
+    match (a, b) {
+        (
+            Mark::Fill {
+                rect,
+                radius,
+                color,
+                alpha,
+                line,
+            },
+            Mark::Fill {
+                rect: to_rect,
+                radius: to_radius,
+                color: to_color,
+                alpha: to_alpha,
+                line: to_line,
+            },
+        ) => Some(Mark::Fill {
+            rect: rect.mix(to_rect, k),
+            radius: mix(*radius, *to_radius),
+            color: blend(color, to_color),
+            alpha: mix(*alpha, *to_alpha),
+            line: mix(*line, *to_line),
+        }),
+        (
+            Mark::Shape {
+                points,
+                color,
+                alpha,
+            },
+            Mark::Shape {
+                points: to_points,
+                color: to_color,
+                alpha: to_alpha,
+            },
+        ) if points.len() == to_points.len() => {
+            let both = points.iter().zip(to_points);
+            Some(Mark::Shape {
+                points: both.map(|(p, q)| (mix(p.0, q.0), mix(p.1, q.1))).collect(),
+                color: blend(color, to_color),
+                alpha: mix(*alpha, *to_alpha),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// 兩邊都有的封面角框或箭頭，直接從舊的位置走到新的；接不起來時是 None
+fn joined(a: &Shot, b: &Shot, on: Anchor, scale: f32, k: f32) -> Option<Sheet> {
+    let side = |s: &Shot| -> Option<(Vec<Mark>, f32)> {
+        let sheet = s.picture.decor.iter().find(|d| d.on == on)?;
+        let own = Place {
+            x: s.at.0 as f32 / scale,
+            y: s.at.1 as f32 / scale,
+            zoom: s.picture.scale / scale,
+        };
+        let mut marks = sheet.marks.clone();
+        marks.iter_mut().for_each(|m| m.put(&own));
+        Some((marks, sheet.opacity))
+    };
+    let ((xs, from), (ys, to)) = (side(a)?, side(b)?);
+    if xs.len() != ys.len() {
+        return None;
+    }
+    let marks: Option<Vec<Mark>> = xs.iter().zip(&ys).map(|(x, y)| between(x, y, k)).collect();
+    Some(Sheet {
+        clip: Rect::default(),
+        opacity: from + (to - from) * k,
+        marks: marks?,
+        on,
+    })
+}
+
+/// 一段字從哪裡走到哪裡：中心和字級，單位是畫布的像素
+struct Path<'a> {
+    from: &'a Text,
+    to: &'a Text,
+    ends: [((f32, f32), f32); 2],
+    sizes: [(f32, f32); 2],
+}
+
 /// k 是走了多少；measure 量文字的寬和高
 pub fn blend(
     a: &Shot,
@@ -123,24 +240,42 @@ pub fn blend(
     let place_a = a.follow(&frame, -drift * k);
     let place_b = b.follow(&frame, drift * (1.0 - k));
 
-    let pair = a.main().zip(b.main()).and_then(|(x, y)| {
-        let ((xw, xh), (yw, yh)) = (measure(x), measure(y));
-        // 換行不同或方向不同時形狀接不起來
+    let main = a.main().zip(b.main());
+    let paths = partners(a, b).into_iter().filter_map(|(x, y)| {
+        if x.style.vertical || y.style.vertical {
+            return None;
+        }
+        let sung = main.is_some_and(|m| std::ptr::eq(m.0, x));
+        if !sung && x.style.face != y.style.face {
+            return None;
+        }
+        let sizes = [measure(x), measure(y)];
+        let [(xw, xh), (yw, yh)] = sizes;
+        // 換行不同時形狀接不起來
         let alike = (xw / xh.max(1.0)) / (yw / yh.max(1.0)).max(0.001);
-        (!x.style.vertical && !y.style.vertical && (0.9..1.1).contains(&alike)).then_some((
-            x,
-            y,
-            (xw, xh),
-            (yw, yh),
-        ))
+        let end = |t: &Text, (w, h): (f32, f32), at: (i32, i32)| {
+            let k = t.paint.scale;
+            let middle = (
+                at.0 as f32 + t.at.0 + w * k / 2.0,
+                at.1 as f32 + t.at.1 + h * k / 2.0,
+            );
+            (middle, t.style.size * k)
+        };
+        (0.9..1.1).contains(&alike).then(|| Path {
+            from: x,
+            to: y,
+            ends: [end(x, sizes[0], a.at), end(y, sizes[1], b.at)],
+            sizes,
+        })
     });
+    let paths: Vec<Path> = paths.collect();
     // 兩邊的背景不一樣，途中用一般樣式；一開始還是玻璃，慢慢變過去
     let plain = (k / 0.6).clamp(0.0, 1.0);
     let mut texts: Vec<Text> = Vec::new();
     for t in from
         .texts
         .iter()
-        .filter(|t| pair.is_none_or(|p| !std::ptr::eq(*t, p.0)))
+        .filter(|t| !paths.iter().any(|p| std::ptr::eq(*t, p.from)))
     {
         let t = carried(t, &place_a, (scale, from.scale), leave);
         frost(t, plain, &mut texts);
@@ -148,27 +283,21 @@ pub fn blend(
     for t in to
         .texts
         .iter()
-        .filter(|t| pair.is_none_or(|p| !std::ptr::eq(*t, p.1)))
+        .filter(|t| !paths.iter().any(|p| std::ptr::eq(*t, p.to)))
     {
         let mut t = carried(t, &place_b, (scale, scale), enter);
         t.paint.glass = false;
         texts.push(t);
     }
-    if let Some((x, y, x_size, y_size)) = pair {
-        let middle = |t: &Text, (w, h): (f32, f32), at: (i32, i32)| {
-            let k = t.paint.scale;
-            (
-                at.0 as f32 + t.at.0 + w * k / 2.0,
-                at.1 as f32 + t.at.1 + h * k / 2.0,
-            )
-        };
-        let (p, q) = (middle(x, x_size, a.at), middle(y, y_size, b.at));
-        let (big, small) = (x.style.size * x.paint.scale, y.style.size * y.paint.scale);
+    // 正在唱的那句最後畫，疊在最上面
+    for path in paths.iter().rev() {
+        let (x, y) = (path.from, path.to);
+        let [(p, big), (q, small)] = path.ends;
         // 用大的那個縮小，字才不會糊
         let (base, (w, h)) = if big > small {
-            (x, x_size)
+            (x, path.sizes[0])
         } else {
-            (y, y_size)
+            (y, path.sizes[1])
         };
         let zoom = mix(big, small) / base.style.size;
         let mut line = base.clone();
@@ -179,13 +308,18 @@ pub fn blend(
         line.paint = y.paint;
         line.paint.scale = zoom;
         line.paint.opacity = mix(x.paint.opacity, y.paint.opacity);
+        line.paint.dim = mix(x.paint.dim, y.paint.dim);
         line.paint.stroke = mix(x.paint.stroke, y.paint.stroke);
         line.paint.shadow = mix(x.paint.shadow, y.paint.shadow);
         line.paint.ground = std::array::from_fn(|i| mix(x.paint.ground[i], y.paint.ground[i]));
         line.paint.panel = mix(x.paint.panel, y.paint.panel);
         line.paint.glass = x.paint.glass;
-        line.paint.clip = [0.0, 0.0, f32::MAX, f32::MAX];
-        line.paint.fade = [0.0; 4];
+        // 歌詞邊緣的淡出範圍也一起走
+        let clip = |t: &Text, at: (i32, i32), i: usize| {
+            t.paint.clip[i] + if i % 2 == 0 { at.0 } else { at.1 } as f32
+        };
+        line.paint.clip = std::array::from_fn(|i| mix(clip(x, a.at, i), clip(y, b.at, i)));
+        line.paint.fade = std::array::from_fn(|i| mix(x.paint.fade[i], y.paint.fade[i]));
         frost(line, plain, &mut texts);
         // 到了要用自己的大小畫，形狀先留著
         let mut own = y.clone();
@@ -223,15 +357,68 @@ pub fn blend(
         _ => None,
     };
     // 字不會跟著縮放，途中先收掉；線條和色塊跟著框走
+    let sung = paths
+        .iter()
+        .find(|p| main.is_some_and(|m| std::ptr::eq(m.0, p.from)));
+    // 標記原本在一段字或封面的旁邊，那個東西現在到哪裡，標記就到哪裡
+    let place_of = |on: Anchor, shot: &Shot, side: usize| {
+        let own = shot.picture;
+        match on {
+            Anchor::Frame => None,
+            Anchor::Art => {
+                let (own, now) = (own.art?.rect, art?.rect);
+                (from.art.is_some() && to.art.is_some() && own.w > 0.0).then(|| {
+                    let zoom = now.w / own.w;
+                    Place {
+                        x: now.x - own.x * zoom,
+                        y: now.y - own.y * zoom,
+                        zoom,
+                    }
+                })
+            }
+            Anchor::Line => {
+                let ends = sung?.ends;
+                let ((x, y), size) = ends[side];
+                let zoom = mix(ends[0].1, ends[1].1) / size;
+                let now = (
+                    mix(ends[0].0 .0, ends[1].0 .0),
+                    mix(ends[0].0 .1, ends[1].0 .1),
+                );
+                Some(Place {
+                    x: (now.0 - (x - shot.at.0 as f32) * zoom) / scale,
+                    y: (now.1 - (y - shot.at.1 as f32) * zoom) / scale,
+                    zoom: zoom * own.scale / scale,
+                })
+            }
+        }
+    };
+    let shared = [
+        (Anchor::Art, from.art.is_some() && to.art.is_some()),
+        (Anchor::Line, sung.is_some()),
+    ];
+    let shared: Vec<Sheet> = shared
+        .into_iter()
+        .filter(|s| s.1)
+        .filter_map(|(on, _)| joined(a, b, on, scale, k))
+        .map(|sheet| Sheet {
+            clip: frame,
+            ..sheet
+        })
+        .collect();
     let mut decor = Vec::new();
-    for (sheets, place, share, words) in [
-        (&from.decor, &place_a, 1.0 - k, 1.0 - k * 3.0),
-        (&to.decor, &place_b, enter, k * 3.0 - 2.0),
+    for (shot, side, follow, share, words) in [
+        (a, 0, &place_a, 1.0 - k, 1.0 - k * 3.0),
+        (b, 1, &place_b, enter, k * 3.0 - 2.0),
     ] {
-        for sheet in sheets {
+        let sheets = &shot.picture.decor;
+        for sheet in sheets
+            .iter()
+            .filter(|s| shared.iter().all(|o| o.on != s.on))
+        {
             let mut sheet = sheet.clone();
+            let place = place_of(sheet.on, shot, side).unwrap_or(*follow);
             for m in &mut sheet.marks {
-                m.put(place);
+                m.put(&place);
                 if matches!(m, Mark::Word { .. }) {
                     m.fade(words.max(0.0));
                 }
@@ -241,6 +428,7 @@ pub fn blend(
             decor.push(sheet);
         }
     }
+    decor.extend(shared);
     // 工具列和角框很快淡掉，不是突然不見；新的到了才進來
     let controls = (1.0 - k * 3.0).max(0.0);
     let bar = from.bar.as_ref().filter(|_| controls > 0.0).map(|bar| {

@@ -16,8 +16,9 @@ use crate::{
     render::{
         capture::Capture,
         fonts::Fonts,
-        painter::{Painter, Picture, Rect},
+        painter::{Painter, Picture, Rect, Text},
         surface::Surface,
+        text::Style,
         tween::Tween,
         Gpu,
     },
@@ -37,6 +38,7 @@ use lyrics::{
 pub use scene::rgb;
 use scene::Scene;
 use std::{
+    cell::RefCell,
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
@@ -754,6 +756,8 @@ struct Leap {
     start: Option<f64>,
     surface: Surface,
     last: Option<Picture>,
+    /// 量過的字，途中每一張都要用
+    sizes: Vec<(String, Style, (f32, f32))>,
 }
 
 impl Screen {
@@ -878,6 +882,7 @@ impl Screen {
             start: None,
             surface,
             last: None,
+            sizes: Vec::new(),
         };
         if fresh {
             // 第一張和現在一模一樣，蓋上去時才看不出來
@@ -928,6 +933,16 @@ impl Screen {
         };
         let line = scene.line();
         let area = leap.area;
+        let sizes = RefCell::new(&mut leap.sizes);
+        let measure = |t: &Text| {
+            let mut sizes = sizes.borrow_mut();
+            if let Some(known) = sizes.iter().find(|s| s.0 == t.text && s.1 == t.style) {
+                return known.2;
+            }
+            let size = painter.text.measure(&t.text, &t.style).unwrap_or_default();
+            sizes.push((t.text.clone(), t.style.clone(), size));
+            size
+        };
         let picture = morph::blend(
             &morph::Shot {
                 picture: &leap.from,
@@ -941,7 +956,7 @@ impl Screen {
             },
             (area.width, area.height),
             morph::eased(since),
-            |t| painter.text.measure(&t.text, &t.style).unwrap_or_default(),
+            measure,
         );
         painter.paint(&picture, &leap.surface.target()?)?;
         leap.surface.present()?;

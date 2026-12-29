@@ -139,6 +139,18 @@ pub struct Sheet {
     pub clip: Rect,
     pub opacity: f32,
     pub marks: Vec<Mark>,
+    /// 換樣子時跟著什麼移動
+    pub on: Anchor,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Anchor {
+    #[default]
+    Frame,
+    /// 封面
+    Art,
+    /// 正在唱的那句
+    Line,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -664,21 +676,14 @@ impl Painter {
                 side,
             );
             let alpha = p.backdrop * p.opacity * share;
+            // 直角也要裁：換樣子時框比畫布小，沒裁的背景會跑到框的外面
+            let mode = match radius > 0.0 {
+                true => D2D1_INTERPOLATION_MODE_LINEAR,
+                false => D2D1_INTERPOLATION_MODE_CUBIC,
+            };
             unsafe {
-                if radius > 0.0 {
-                    let zoom = side / soft.GetSize().width;
-                    let mode = D2D1_INTERPOLATION_MODE_LINEAR;
-                    self.pave(soft, &whole, radius, (place.x, place.y, zoom), mode, alpha)?;
-                } else {
-                    self.canvas.DrawBitmap(
-                        soft,
-                        Some(&place.d2d()),
-                        alpha,
-                        D2D1_INTERPOLATION_MODE_CUBIC,
-                        None,
-                        None,
-                    );
-                }
+                let zoom = side / soft.GetSize().width;
+                self.pave(soft, &whole, radius, (place.x, place.y, zoom), mode, alpha)?;
             }
         }
         if dark {

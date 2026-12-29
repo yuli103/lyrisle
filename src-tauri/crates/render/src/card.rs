@@ -290,6 +290,7 @@ fn plate(view: &View, page: &Page, m: &Moment) -> Sheet {
         clip: Rect::new(0.0, 0.0, w, h),
         opacity: m.card,
         marks,
+        ..Default::default()
     }
 }
 

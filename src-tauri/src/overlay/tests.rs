@@ -4,7 +4,7 @@ use super::{adjust_lead, geometry::Tool, morph, scene::Scene, wanted_layout, Oth
 use crate::{
     render::{
         lang,
-        painter::{Picture, Rect, Text},
+        painter::{Anchor, Mark, Picture, Rect, Text},
         testing::{back, save, Bench},
         tween::Tween,
     },
@@ -1169,6 +1169,95 @@ fn changing_modes_carries_the_line_across_without_a_jump() {
 }
 
 #[test]
+fn full_screen_moves_one_picture_not_two() {
+    let bench = &mut Bench::new();
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    let screen = (1920, 1080);
+    let photo = back(screen, |_, _| [70, 80, 90]);
+    let look = |full: bool, size: (u32, u32)| {
+        let s = Settings {
+            tactical: true,
+            fullscreen: full,
+            side_cover: true,
+            window_cover: true,
+            translation: true,
+            roman: true,
+            ..settings(Layout::Classic, true)
+        };
+        let mut s = scene(s, Status::Ok, noted());
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        let text = &bench.painter.text;
+        for t in [8.0, 9.0] {
+            s.picture(text, size, 1.0, false, START + t);
+        }
+        let p = s.picture(text, size, 1.0, false, START + 10.0);
+        (p, s.line())
+    };
+    let (small, line) = look(false, (1100, 500));
+    let (full, _) = look(true, screen);
+    let measure = |t: &Text| bench.painter.text.measure(&t.text, &t.style).unwrap();
+    let mut stages = Vec::new();
+    for (name, a, a_at, b, b_at) in [
+        ("grow", &small, (400, 300), &full, (0, 0)),
+        ("shrink", &full, (0, 0), &small, (400, 300)),
+    ] {
+        let at = |k: f32| {
+            let shot = |picture, at| morph::Shot {
+                picture,
+                at,
+                line: &line,
+            };
+            morph::blend(&shot(a, a_at), &shot(b, b_at), screen, k, measure)
+        };
+        let both: Vec<_> = a
+            .texts
+            .iter()
+            .filter(|t| b.texts.iter().any(|o| o.text == t.text))
+            .collect();
+        assert!(both.len() >= 3, "{name}：兩邊都有的字只有 {}", both.len());
+        for i in 1..20 {
+            let p = at(i as f32 / 20.0);
+            for t in &both {
+                let all = |p: &Picture| {
+                    let same = p.texts.iter().filter(|o| o.text == t.text);
+                    same.filter(|o| o.paint.opacity > 0.0).count()
+                };
+                let most = all(a).max(all(b));
+                assert!(all(&p) <= most, "{name} {i}：「{}」有兩份", t.text);
+            }
+            // 封面角框只有一組，而且貼著封面；箭頭也只有一個
+            let art = p.art.unwrap().rect;
+            let frames = p.decor.iter().filter(|s| s.on == Anchor::Art);
+            let corners: Vec<Rect> = frames
+                .filter_map(|s| match s.marks[0] {
+                    Mark::Fill { rect, .. } => Some(rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(corners.len(), 1);
+            let arrows = p.decor.iter().filter(|s| s.on == Anchor::Line);
+            assert_eq!(arrows.count(), 1);
+            for c in corners {
+                let (dx, dy) = (art.x - c.x, art.y - c.y);
+                let most = art.w * 0.05;
+                assert!(
+                    (0.0..most).contains(&dx) && (0.0..most).contains(&dy),
+                    "{name} {i}：{art:?} {c:?}"
+                );
+            }
+        }
+        stages.push((name, [0.0, 0.25, 0.5, 0.75, 1.0].map(at)));
+    }
+    for (name, pictures) in stages {
+        for (i, p) in pictures.iter().enumerate() {
+            let name = format!("full-{name}-{i}");
+            save(&name, screen, &bench.render(&photo, p));
+        }
+    }
+}
+
+#[test]
 fn glass_turns_plain_little_by_little() {
     let bench = &mut Bench::new();
     let size = (900, 300);
@@ -1352,28 +1441,37 @@ fn the_background_moves_with_its_frame() {
     bench.painter.set_art(&std::fs::read(file).unwrap());
     let size = (800, 300);
     let dark = back(size, |_, _| [0; 3]);
-    let mut middle = |x: f32, y: f32| {
+    let mut middle = |x: f32, y: f32, radius: f32| {
         let picture = Picture {
             size,
             scale: 1.0,
             opacity: 1.0,
             panel: 1.0,
             backdrop: 1.0,
-            frame: Some((Rect::new(x, y, 200.0, 100.0), 18.0)),
+            frame: Some((Rect::new(x, y, 200.0, 100.0), radius)),
             ..Default::default()
         };
         let out = bench.render(&dark, &picture);
+        // 框的外面什麼都不能有
+        for (i, p) in out.chunks_exact(4).enumerate() {
+            let (px, py) = ((i as u32 % size.0) as f32, (i as u32 / size.0) as f32);
+            let inside = (x..x + 200.0).contains(&px) && (y..y + 100.0).contains(&py);
+            assert!(inside || p[..3] == [0; 3], "{radius}：({px}, {py}) {p:?}");
+        }
         [(20.0, 50.0), (100.0, 50.0), (180.0, 50.0)].map(|(dx, dy)| {
             let i = ((y + dy) as usize * size.0 as usize + (x + dx) as usize) * 4;
             [out[i], out[i + 1], out[i + 2]]
         })
     };
     // 換樣子時畫在整個螢幕上，框在哪裡背景都要一樣
-    let (a, b) = (middle(0.0, 0.0), middle(560.0, 180.0));
-    for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
-        assert!(p.abs_diff(*q) <= 2, "{a:?} {b:?}");
+    // 戰術介面是直角，另一種是圓角
+    for radius in [0.0, 18.0] {
+        let (a, b) = (middle(0.0, 0.0, radius), middle(560.0, 180.0, radius));
+        for (p, q) in a.iter().flatten().zip(b.iter().flatten()) {
+            assert!(p.abs_diff(*q) <= 2, "{a:?} {b:?}");
+        }
+        assert!(a[0] != a[2]);
     }
-    assert!(a[0] != a[2]);
 }
 
 #[test]

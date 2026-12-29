@@ -1006,7 +1006,7 @@ impl Scene {
             art,
             past: self.turned.get(now),
             sharp: self.settings.tactical,
-            decor: decor.into_iter().collect(),
+            decor,
             texts,
             bar,
             ..Default::default()
@@ -1021,7 +1021,7 @@ impl Scene {
         targets: &[Target],
         opacity: f32,
         now: f64,
-    ) -> Option<Sheet> {
+    ) -> Vec<Sheet> {
         let view = &self.view;
         // 間奏的圓點不算一句
         let sung = self.stage.rows.iter().filter(|r| !r.line.rest);

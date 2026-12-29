@@ -419,6 +419,7 @@ impl Scene {
                 color,
                 there,
             ),
+            ..Default::default()
         });
         Picture {
             size,

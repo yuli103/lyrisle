@@ -161,6 +161,7 @@ pub fn watch(
     std::thread::Builder::new()
         .name("media".into())
         .spawn(move || {
+            platform::prepare();
             let mut source = platform::Source::default();
             let mut players: Vec<Player> = Vec::new();
             let mut current: Option<String> = None;
@@ -230,7 +231,9 @@ mod platform {
                 WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
                 WICDecodeMetadataCacheOnDemand, WICRect,
             },
-            System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+            System::Com::{
+                CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+            },
         },
     };
 
@@ -290,6 +293,11 @@ mod platform {
             }
             Ok(found)
         }
+    }
+
+    /// 讀圖片大小之前，這個執行緒要先準備好 COM
+    pub fn prepare() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     }
 
     /// 圖片的大小，和左上角是不是透明的
@@ -531,6 +539,7 @@ mod tests {
 
     #[test]
     fn reads_the_shape_of_a_cover() {
+        platform::prepare();
         let icon = include_bytes!("../icons/128x128.png");
         let shape = platform::shape(icon).unwrap();
         assert_eq!((shape.width, shape.height), (128, 128));
@@ -541,6 +550,7 @@ mod tests {
     #[test]
     #[ignore]
     fn real_media_sessions() {
+        platform::prepare();
         let mut source = platform::Source::default();
         println!("所有程式：{:?}", source.ids());
         for now in source.read().unwrap() {

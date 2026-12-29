@@ -227,7 +227,7 @@ impl Tactical {
                 let (ww, lh) = measure(&whole, &style(small));
                 let number = format!("{:02}", state.line.0);
                 let (nw, _) = measure(&number, &style(small));
-                let y = base - 5.2 * u - lh;
+                let y = base - 7.2 * u - lh;
                 to.push(word(whole, small, (right - ww, y), WHITE, 0.7 * boot));
                 let plate = Rect::new(
                     right - ww - nw - 8.0 * u,
@@ -256,7 +256,7 @@ impl Tactical {
             }
             let time = format!("{} / {}", clock(state.time.0), clock(state.time.1));
             let (tw, lh) = measure(&time, &style(small));
-            let y = base - 5.2 * u - lh;
+            let y = base - 7.2 * u - lh;
             to.push(word(time, small, (side, y), WHITE, 0.7 * boot));
             if p.full {
                 let at = (side + tw + 10.0 * u, y);
@@ -286,7 +286,7 @@ impl Tactical {
             sheet(back, Anchor::Frame, Rect::default()),
             sheet(head, Anchor::Head, span(top)),
             sheet(time, Anchor::Time, span(base - 10.5 * u)),
-            sheet(foot, Anchor::Foot, span(base - 13.2 * u)),
+            sheet(foot, Anchor::Foot, span(base - 15.2 * u)),
         ]
     }
 

@@ -105,7 +105,7 @@ Settings are stored in `%APPDATA%\dev.yl.lyrics-teleprompter`.
 
 ## Versions
 
-See the [latest release](https://github.com/yuli103/lyrisle/releases/latest) for what's new. Versions up to 1.7.0 are archived and no longer maintained. Their installers remain in [Releases](https://github.com/yuli103/lyrisle/releases).
+See the [latest release](https://github.com/yuli103/lyrisle/releases/latest) for what's new. Versions up to 1.8.0 are archived and no longer maintained. Their installers remain in [Releases](https://github.com/yuli103/lyrisle/releases).
 
 ## Credits and notices
 

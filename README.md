@@ -105,7 +105,7 @@
 
 ## 版本
 
-[最新版本](https://github.com/yuli103/lyrisle/releases/latest)的說明列出了這一版的更新內容。1.7.0 以前的版本已封存，不再維護，安裝檔仍留在 [Releases](https://github.com/yuli103/lyrisle/releases)。
+[最新版本](https://github.com/yuli103/lyrisle/releases/latest)的說明列出了這一版的更新內容。1.8.0 以前的版本已封存，不再維護，安裝檔仍留在 [Releases](https://github.com/yuli103/lyrisle/releases)。
 
 ## 授權與聲明
 

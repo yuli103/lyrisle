@@ -105,7 +105,7 @@ Lyrisle の 1.7.0 までの名前です。1.2.3 以降には更新が届き、�
 
 ## バージョン
 
-新しい内容は[最新リリース](https://github.com/yuli103/lyrisle/releases/latest)をご覧ください。1.7.0 までのバージョンはアーカイブ済みで、今後の修正はありません。インストーラーは [Releases](https://github.com/yuli103/lyrisle/releases) に残しています。
+新しい内容は[最新リリース](https://github.com/yuli103/lyrisle/releases/latest)をご覧ください。1.8.0 までのバージョンはアーカイブ済みで、今後の修正はありません。インストーラーは [Releases](https://github.com/yuli103/lyrisle/releases) に残しています。
 
 ## ライセンスと注意事項
 

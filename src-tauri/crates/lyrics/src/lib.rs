@@ -10,6 +10,7 @@ pub mod session;
 pub mod timing;
 pub mod tracker;
 pub mod ttml;
+pub mod web;
 pub mod wordlyrics;
 
 use serde::{Deserialize, Serialize};

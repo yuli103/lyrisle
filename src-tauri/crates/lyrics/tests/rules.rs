@@ -10,6 +10,7 @@ use lyrics::{
     timing::*,
     tracker::{Snapshot, Tracker},
     ttml,
+    web::tidy,
     wordlyrics::*,
     Line, Reply, Track, Version, Word,
 };
@@ -635,4 +636,44 @@ fn a_new_song_does_not_inherit_the_old_position() {
     assert_eq!(t.duration(), 240.0);
     t.update(None, T0 + 6000.0);
     assert_eq!(t.key(), "");
+}
+
+// ---------- 瀏覽器給的歌名 ----------
+#[test]
+fn web_titles_lose_promotion_but_keep_the_version() {
+    for (title, artist, name, singer) in [
+        ("夜空", "示範樂團", "夜空", "示範樂團"),
+        ("Alpha (Official Music Video)", "Demo", "Alpha", "Demo"),
+        ("Demo - Alpha [Official Video]", "Demo", "Alpha", "Demo"),
+        ("Alpha – Demo", "Demo", "Alpha", "Demo"),
+        (
+            "示範樂團 - 夜空【官方 MV】",
+            "示範樂團 Demo Band",
+            "夜空",
+            "示範樂團 Demo Band",
+        ),
+        (
+            "示範樂團「夜空」Official Music Video",
+            "示範樂團",
+            "夜空",
+            "示範樂團",
+        ),
+        ("示範樂團『夜空』MV", "示範樂團", "夜空", "示範樂團"),
+        ("Alpha", "Demo - Topic", "Alpha", "Demo"),
+        // 版本不同，時間軸也不同
+        (
+            "Alpha (Official Live Video)",
+            "Demo",
+            "Alpha (Official Live Video)",
+            "Demo",
+        ),
+        ("Alpha (Remix)", "Demo", "Alpha (Remix)", "Demo"),
+        // 看起來像附註，其實是歌名
+        ("Alpha - Beta", "Demo", "Alpha - Beta", "Demo"),
+        ("MV", "Demo", "MV", "Demo"),
+        ("(Official)", "Demo", "(Official)", "Demo"),
+        ("Audio", "Demo", "Audio", "Demo"),
+    ] {
+        assert_eq!(tidy(title, artist), (name.into(), singer.into()), "{title}");
+    }
 }

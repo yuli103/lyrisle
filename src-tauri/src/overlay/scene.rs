@@ -138,9 +138,9 @@ pub(super) struct Arranged {
 pub fn message(status: Status) -> &'static str {
     match status {
         Status::Idle => tr([
-            "在 Spotify 播放一首歌，歌詞就會出現在這裡",
-            "Play a song on Spotify to see its lyrics",
-            "Spotify で曲を再生すると、ここに歌詞が表示されます",
+            "用 Spotify 或 YouTube Music 播歌，歌詞就會出現在這裡",
+            "Play a song on Spotify or YouTube Music to see its lyrics",
+            "Spotify か YouTube Music で曲を再生すると、ここに歌詞が表示されます",
         ]),
         Status::Loading => tr([
             "搜尋歌詞中…",

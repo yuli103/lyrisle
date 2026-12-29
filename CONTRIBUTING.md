@@ -19,7 +19,7 @@ npm test         # tests for the release process
 cd src-tauri && cargo test --workspace
 ```
 
-You can check the visuals without opening the app: `cargo test --workspace previews` draws the layouts as images in `src-tauri/target/preview`. To check window behavior, run `cargo test --lib real_window -- --ignored --nocapture`, which briefly opens a small window on your screen.
+You can check the visuals without opening the app: `cargo test --workspace previews` draws the layouts as images in `src-tauri/target/preview`. To check window behavior, run `cargo test --lib real_ -- --ignored --nocapture --test-threads=1`, which briefly opens small windows on your screen.
 
 In debug builds, set the `LYRICS_TEST_SERVER` environment variable to send lyrics requests to a local test server. Release builds ignore it.
 

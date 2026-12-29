@@ -16,7 +16,7 @@
 
 </div>
 
-<img src="images/tactical-fullscreen.png" alt="全螢幕歌詞，左邊是封面，右邊是逐字亮起的歌詞" width="100%">
+<img src="images/night-fullscreen.png" alt="全螢幕歌詞，左邊是封面，右邊是逐字亮起的歌詞" width="100%">
 
 ## 逐字亮起，直書橫書都好讀
 
@@ -24,7 +24,7 @@
 
 | 橫書 | 直書 |
 |:---:|:---:|
-| <img src="images/tactical-horizontal.png" alt="橫書" width="560"> | <img src="images/tactical-vertical.png" alt="直書" width="210"> |
+| <img src="images/night-horizontal.png" alt="橫書" width="560"> | <img src="images/night-vertical.png" alt="直書" width="210"> |
 
 ## 靈動島，只留下這一句
 
@@ -32,7 +32,7 @@
 
 | 平常 | 滑鼠移上去 |
 |:---:|:---:|
-| <img src="images/tactical-island-rest.png" alt="平常" width="400"> | <img src="images/tactical-island-open.png" alt="滑鼠移上去" width="400"> |
+| <img src="images/night-island-rest.png" alt="平常" width="400"> | <img src="images/night-island-open.png" alt="滑鼠移上去" width="400"> |
 
 ## 做別的事，也不會擋到你
 
@@ -42,13 +42,13 @@
 
 字體、字級、顏色、質感和歌詞時間都能調整，改了馬上套用。部分歌曲有中文翻譯和羅馬拼音。介面有繁體中文、English 和日本語。
 
-<img src="images/tactical-settings-zh.png" alt="設定視窗的外觀頁" width="440">
+<img src="images/settings-zh.png" alt="設定視窗的外觀頁" width="440">
 
-## 戰術介面
+## 聖誕飄雪
 
-用角框、編號、斜紋和時間軸，把歌詞畫面做成終端機的樣子。時間軸上的每個刻度就是一句歌詞。想要簡潔一點，可以在設定的「外觀」關掉。
+雪會積在畫面底部、封面和字上，雪人跟著歌曲慢慢堆好。在設定的「外觀」打開。
 
-<img src="images/tactical-tate.png" alt="全螢幕歌詞，封面有角框，下面是時間軸" width="100%">
+<img src="images/snow.png" alt="聖誕飄雪和堆好的雪人" width="100%">
 
 <sub>畫面由程式直接繪製，使用的是示範歌曲、歌詞和背景。</sub>
 

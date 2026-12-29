@@ -1,30 +1,66 @@
 [繁體中文](README.md) | **English** | [日本語](README.ja.md)
 
+<div align="center">
+
+<img src="images/icon.png" alt="Lyrisle" width="96">
+
 # Lyrisle
 
-Synced Spotify lyrics that float on your Windows desktop. This repository hosts the installer and automatic updates. It does not contain the source code.
+**Lyrics that float on your desktop and light up as they are sung.**
 
-Up to version 1.7.0 the app was called Lyrics Teleprompter. Existing installations update to the new name automatically and keep their settings.
+Synced lyrics for Spotify on Windows. Open it and play a song. There is no sign-in, and no usage data is collected.
 
-- Lights up each word as it is sung
-- Japanese songs are set vertically and other languages horizontally, or you can choose
-- Island mode: pinned to the top of the screen, showing only the current line until you hover over it
-- Full-screen lyrics, with the album cover alongside if you like
-- Chinese translations and romanization for some songs (translations are off by default outside Chinese)
-- When locked, clicks pass through to the window behind
-- Adjustable font, size, color, refractive glass effect and timing
-- Christmas snow: it piles up, and a snowman is built as the song plays
-- Interface in English, Japanese and Traditional Chinese
+[**Download for Windows**](https://github.com/yuli103/lyrisle/releases/latest)
 
-## Install
+Free · Windows 10 version 1809 or later · Requires the Spotify desktop app
 
-Download `lyrisle_<version>_x64-setup.exe` from [Releases](https://github.com/yuli103/lyrisle/releases/latest) and run it. Pick your language and click Install.
+</div>
+
+<img src="images/fullscreen.png" alt="Full-screen lyrics with the cover on the left and words lighting up on the right" width="100%">
+
+## Word by word, in either direction
+
+Each word lights up as it is sung. Japanese songs are set vertically and other languages horizontally, or you can choose. Switch to refractive glass and the desktop shows through the letters.
+
+| Horizontal | Vertical |
+|:---:|:---:|
+| <img src="images/horizontal.png" alt="Horizontal" width="560"> | <img src="images/vertical.png" alt="Vertical" width="210"> |
+
+## Island mode keeps just this line
+
+Press `Ctrl+Alt+I` to tuck the lyrics into the top of the screen, showing only the current line. Hover over it for the translation, the next line and the controls.
+
+| At rest | On hover |
+|:---:|:---:|
+| <img src="images/island-rest.png" alt="At rest" width="400"> | <img src="images/island-open.png" alt="On hover" width="400"> |
+
+## Stays out of your way
+
+Lock the lyrics and clicks pass straight through to the window behind. When you want to sit back and listen, press `Ctrl+Alt+F` for full screen, with the album cover alongside if you like.
+
+## Make it yours
+
+Adjust the font, size, color, material and timing, and see each change right away. Some songs have Chinese translations and romanization (translations are off by default outside Chinese). The interface is available in English, Japanese and Traditional Chinese.
+
+<img src="images/settings-en.png" alt="The Appearance page in Settings" width="440">
+
+## Christmas snow
+
+Snow settles on the ground, the cover and the words, and a snowman is built as the song plays. Turn it on in Settings under Appearance.
+
+<img src="images/snow.png" alt="Christmas snow with a finished snowman" width="100%">
+
+<sub>Images are drawn by the app itself, using a demo song, lyrics and background.</sub>
+
+## Get started
+
+1. Download `lyrisle_<version>_x64-setup.exe` from [Releases](https://github.com/yuli103/lyrisle/releases/latest).
+2. Run it, pick your language and click Install. The app opens when it is done.
+3. Play a song in the Spotify desktop app and the lyrics appear.
 
 The installer is not code-signed, so Windows may show a warning. Click "More info", then "Run anyway". The app will ask you when a new version is available.
 
-Requires Windows 10 version 1809 or later and the Spotify desktop app.
-
-## Controls
+## Shortcuts and controls
 
 | Action | How |
 |---|---|
@@ -36,11 +72,28 @@ Requires Windows 10 version 1809 or later and the Spotify desktop app.
 | Show / hide | `Ctrl+Alt+H` |
 | Larger / smaller text | `Ctrl+Alt+=` / `Ctrl+Alt+-` |
 | Lyrics 0.1 s earlier / later | `Ctrl+Alt+.` / `Ctrl+Alt+,` |
-| Wrong lyrics | Click the change lyrics button to try the next match |
 | Change language | Settings > Window > Language |
 | Everything else | Right-click the tray icon and choose Settings |
 
-## Network and privacy
+## Questions
+
+**The lyrics are wrong or missing.**
+
+Click the change lyrics button to try the next match. The app remembers your choice for each song. Lyrics come from public databases, and some songs are not in them.
+
+**I can't see the lyrics over a game.**
+
+Games in exclusive full screen cover the lyrics. Switch the game to borderless window mode.
+
+**The lyrics are missing from my screenshot.**
+
+With refractive glass, the small window does not appear in screenshots, recordings or screen sharing. Use the plain material or full screen instead.
+
+**I have an app called Lyrics Teleprompter.**
+
+That was Lyrisle's name up to version 1.7.0. Version 1.2.3 and later will offer the update and keep your settings. For anything older, download and install Lyrisle once.
+
+## Privacy
 
 There is no sign-in, and no usage data is collected. The app only connects to:
 
@@ -50,7 +103,13 @@ There is no sign-in, and no usage data is collected. The app only connects to:
 
 Settings are stored in `%APPDATA%\dev.yl.lyrics-teleprompter`.
 
-## Credits
+## Versions
+
+See the [latest release](https://github.com/yuli103/lyrisle/releases/latest) for what's new. Versions up to 1.7.0 are archived and no longer maintained. Their installers remain in [Releases](https://github.com/yuli103/lyrisle/releases).
+
+## Credits and notices
+
+This repository hosts the installer and automatic updates. It does not contain the source code.
 
 - Lyrics come from LRCLIB and AMLL TTML DB. Copyright belongs to their respective owners.
 - Icons are from [Lucide](https://lucide.dev) (ISC License).

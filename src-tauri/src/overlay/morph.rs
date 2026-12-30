@@ -263,6 +263,17 @@ fn stretch(mark: &mut Mark, from: &Rect, to: &Rect, zoom: f32, near: f32) {
     }
 }
 
+/// 是不是沿著整個框的線
+fn hugs(mark: &Mark, frame: &Rect) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() < 1.5;
+    match mark {
+        Mark::Fill { rect, line, .. } => {
+            *line > 0.0 && near(rect.w, frame.w) && near(rect.h, frame.h)
+        }
+        _ => false,
+    }
+}
+
 /// k 是走了多少；measure 量文字的寬和高
 pub fn blend(
     a: &Shot,
@@ -548,6 +559,18 @@ pub fn blend(
                 }
             };
             for m in &mut sheet.marks {
+                // 玻璃邊緣的亮線就是框本身，照著框走才不會多出一條
+                if sheet.on == Anchor::Frame && hugs(m, &own) {
+                    if let Mark::Fill {
+                        rect, radius: r, ..
+                    } = m
+                    {
+                        *rect =
+                            Rect::new(frame.x + 0.5, frame.y + 0.5, frame.w - 1.0, frame.h - 1.0);
+                        *r = (radius - 0.5).max(0.0);
+                    }
+                    continue;
+                }
                 match sheet.on {
                     Anchor::Art | Anchor::Line => m.put(&place),
                     _ => stretch(m, &from, &to, zoom, near),

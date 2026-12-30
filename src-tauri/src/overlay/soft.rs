@@ -104,7 +104,7 @@ impl Tactical {
                 (true, _) => {
                     let high = 1.4 * p.grow + 1.6;
                     let wide = r.w * 0.4;
-                    Rect::new(r.x + (r.w - wide) / 2.0, r.y - high * 2.0, wide, high)
+                    Rect::new(r.x + (r.w - wide) / 2.0, r.y - high * 2.0 - 2.0, wide, high)
                 }
                 (_, true) => {
                     let small = 6.4 * u;

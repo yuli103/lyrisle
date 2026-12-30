@@ -1238,6 +1238,22 @@ fn soft_glass_changes_modes_without_losing_the_line() {
             let most = sung.map(|t| t.paint.opacity).fold(0.0, f32::max);
             assert!(most > 0.9, "{a_name} {b_name} {i}：{most}");
             assert!(p.art.is_some_and(|a| a.opacity > 0.9), "{a_name} {b_name}");
+            // 玻璃邊緣的亮線一直貼著框，圓角也一樣
+            let (frame, round) = p.frame.unwrap();
+            let rims = p.decor.iter().filter(|s| s.on == Anchor::Frame);
+            for m in rims.flat_map(|s| &s.marks) {
+                let Mark::Fill {
+                    rect, radius, line, ..
+                } = m
+                else {
+                    continue;
+                };
+                if *line > 0.0 {
+                    let off = (rect.w + 1.0 - frame.w).abs() + (rect.h + 1.0 - frame.h).abs();
+                    assert!(off < 0.01, "{a_name} {b_name} {i}：{rect:?} {frame:?}");
+                    assert!((radius + 0.5 - round).abs() < 0.01 || round < 0.5);
+                }
+            }
             if i % 5 == 0 && i < 20 {
                 stages.push((format!("soft-morph-{a_name}-{b_name}-{}", i / 5), p));
             }

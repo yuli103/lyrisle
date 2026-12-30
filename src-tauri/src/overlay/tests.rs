@@ -2008,7 +2008,7 @@ fn showcase() {
     };
     let kai = Settings {
         font: "kai".into(),
-        ..glass(Layout::Classic, false, 40)
+        ..glass(Layout::Classic, false, 36)
     };
     let tate = glass(Layout::Mincho, true, 44);
     let full = Settings {
@@ -2017,6 +2017,16 @@ fn showcase() {
         ..settings(Layout::Classic, true)
     };
     let island = island(|s| s.roman = true);
+    // 戰術玻璃
+    let soft = |s: Settings| Settings { soft: true, ..s };
+    let window = Settings {
+        window_cover: true,
+        ..settings(Layout::Classic, false)
+    };
+    let clear = Settings {
+        island_style: "clear".into(),
+        ..island.clone()
+    };
     let wide: &[[f32; 4]] = &[
         [0.35, 0.3, 0.2, 0.95],
         [0.75, 0.75, 0.13, 0.75],
@@ -2038,7 +2048,7 @@ fn showcase() {
     // [名稱, 設定, 歌詞, 大小, 縮放, 秒, 滑鼠, 燈, 只留上面幾列]
     for (name, s, lines, css, scale, t, mouse, lights, rows) in [
         (
-            "tactical-horizontal",
+            "industrial-horizontal",
             kai,
             demo::lines(),
             (900, 300),
@@ -2049,7 +2059,7 @@ fn showcase() {
             375,
         ),
         (
-            "tactical-vertical",
+            "industrial-vertical",
             tate,
             japanese(),
             (340, 500),
@@ -2060,7 +2070,7 @@ fn showcase() {
             625,
         ),
         (
-            "tactical-island-rest",
+            "industrial-island-rest",
             island.clone(),
             noted(),
             CANVAS,
@@ -2071,7 +2081,7 @@ fn showcase() {
             230,
         ),
         (
-            "tactical-island-open",
+            "industrial-island-open",
             island,
             noted(),
             CANVAS,
@@ -2082,7 +2092,7 @@ fn showcase() {
             230,
         ),
         (
-            "tactical-fullscreen",
+            "industrial-fullscreen",
             full.clone(),
             long_song(&CHINESE),
             (1920, 1080),
@@ -2093,10 +2103,10 @@ fn showcase() {
             900,
         ),
         (
-            "tactical-tate",
+            "industrial-tate",
             Settings {
                 layout: Layout::Mincho,
-                ..full
+                ..full.clone()
             },
             long_song(&JAPANESE),
             (1920, 1080),
@@ -2106,16 +2116,49 @@ fn showcase() {
             desk,
             900,
         ),
+        (
+            "soft-glass-fullscreen",
+            soft(full),
+            long_song(&CHINESE),
+            (1920, 1080),
+            1.0 / 1.2,
+            18.5,
+            None,
+            desk,
+            900,
+        ),
+        (
+            "soft-glass-window",
+            soft(window),
+            long_song(&CHINESE),
+            (900, 400),
+            1.25,
+            18.5,
+            None,
+            wide,
+            500,
+        ),
+        (
+            "soft-glass-island",
+            soft(clear),
+            noted(),
+            CANVAS,
+            1.25,
+            7.5,
+            Some((390.0, 20.0)),
+            desk,
+            290,
+        ),
     ] {
         let size = [css.0, css.1]
             .map(|v| (v as f32 * scale).round() as u32)
             .into();
         let photo = night(size, if s.locked || s.island { 1.0 } else { 1.9 }, lights);
-        let glass = s.material == "glass";
+        let mut s = scene(s, Status::Ok, lines);
+        let glass = s.settings.material == "glass" || s.behind_glass();
         if glass {
             bench.look(&photo, size);
         }
-        let mut s = scene(s, Status::Ok, lines);
         s.cover = Some(("示範曲".into(), "Demo".into()));
         // 一步一步走到 t 秒，換句的動畫才會到位
         let mut picture = Picture::default();

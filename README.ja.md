@@ -16,7 +16,7 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 </div>
 
-<img src="images/tactical-fullscreen.png" alt="全画面の歌詞。左にジャケット、右に順に光る歌詞" width="100%">
+<img src="images/industrial-fullscreen.png" alt="全画面の歌詞。左にジャケット、右に順に光る歌詞" width="100%">
 
 ## 一文字ずつ光る、縦書きと横書き
 
@@ -24,7 +24,7 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 | 横書き | 縦書き |
 |:---:|:---:|
-| <img src="images/tactical-horizontal.png" alt="横書き" width="560"> | <img src="images/tactical-vertical.png" alt="縦書き" width="210"> |
+| <img src="images/industrial-horizontal.png" alt="横書き" width="560"> | <img src="images/industrial-vertical.png" alt="縦書き" width="210"> |
 
 ## アイランド表示で、今の一行だけ
 
@@ -32,7 +32,7 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 | ふだん | マウスを乗せたとき |
 |:---:|:---:|
-| <img src="images/tactical-island-rest.png" alt="ふだん" width="400"> | <img src="images/tactical-island-open.png" alt="マウスを乗せたとき" width="400"> |
+| <img src="images/industrial-island-rest.png" alt="ふだん" width="400"> | <img src="images/industrial-island-open.png" alt="マウスを乗せたとき" width="400"> |
 
 ## 作業のじゃまをしません
 
@@ -42,13 +42,23 @@ Windows で Spotify と YouTube Music の歌詞を曲に合わせて表示する
 
 フォント、文字サイズ、色、質感、歌詞のタイミングを変えられ、すぐに反映されます。一部の曲では中国語訳とローマ字も表示できます（中国語訳は、日本語表示では最初はオフです）。画面表示は日本語、English、繁體中文に対応しています。
 
-<img src="images/tactical-settings-ja.png" alt="設定の外観ページ" width="440">
+<img src="images/industrial-settings-ja.png" alt="設定の外観ページ" width="440">
 
 ## タクティカル表示
 
-枠、番号、斜線、タイムラインで、歌詞の画面を端末のように見せます。タイムラインの目盛りは、一つひとつが歌詞の一行です。設定やメニューも同じ見た目です。設定の「外観」で、歌詞はシンプルな表示に、ほかの画面はデスクトップが透けるリキッドガラスに変えられます。
+枠、番号、斜線、等高線、タイムラインで、歌詞の画面を端末のように見せます。タイムラインの目盛りは、一つひとつが歌詞の一行です。設定やメニューも同じ見た目です。設定の「外観」で、歌詞はシンプルな表示に、ほかの画面はデスクトップが透けるリキッドガラスに変えられます。
 
-<img src="images/tactical-tate.png" alt="枠付きのジャケットとタイムラインを表示した全画面の歌詞" width="100%">
+<img src="images/industrial-tate.png" alt="枠付きのジャケットとタイムラインを表示した全画面の歌詞" width="100%">
+
+## タクティカルグラス
+
+同じ番号、ラベル、タイムラインを、角の丸いぼかしガラスに載せました。ガラスはジャケットの色に染まり、アクセントは黄色ひとつだけです。今の行は大きく、離れた行ほどぼやけます。設定の「外観」で選べます。通知領域のアイコンも、ウィンドウのスタイルに合わせて変わります。
+
+<img src="images/soft-glass-fullscreen.png" alt="全画面のタクティカルグラス。歌詞は左揃えで、ジャケットが光る" width="100%">
+
+| ウィンドウ | アイランド |
+|:---:|:---:|
+| <img src="images/soft-glass-window.png" alt="ウィンドウのタクティカルグラス" width="440"> | <img src="images/soft-glass-island.png" alt="アイランド表示のタクティカルグラス" width="380"> |
 
 <sub>画像はアプリが描画したもので、デモ用の曲、歌詞、背景を使っています。</sub>
 

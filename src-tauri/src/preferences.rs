@@ -812,6 +812,30 @@ mod tests {
         }
     }
 
+    /// 說明頁（images）用的圖，存在 target/showcase
+    #[test]
+    fn showcase_of_the_panel() {
+        use crate::render::{
+            lang,
+            panel::sample_picture,
+            testing::{back, save, Bench},
+        };
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/target/showcase");
+        std::fs::create_dir_all(folder).unwrap();
+        let bench = &mut Bench::new();
+        let s = Settings::default();
+        for code in ["zh", "en", "ja"] {
+            lang::set(code);
+            let picture = sample_picture(&bench.painter.text, sample(&s), 0, 1.0);
+            let photo = back(picture.size, |_, _| [30, 36, 58]);
+            save(
+                &format!("../showcase/industrial-settings-{code}"),
+                picture.size,
+                &bench.render(&photo, &picture),
+            );
+        }
+    }
+
     #[test]
     fn previews_of_the_panel() {
         use crate::render::{

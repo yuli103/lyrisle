@@ -16,7 +16,7 @@
 
 </div>
 
-<img src="images/tactical-fullscreen.png" alt="全螢幕歌詞，左邊是封面，右邊是逐字亮起的歌詞" width="100%">
+<img src="images/industrial-fullscreen.png" alt="全螢幕歌詞，左邊是封面，右邊是逐字亮起的歌詞" width="100%">
 
 ## 逐字亮起，直書橫書都好讀
 
@@ -24,7 +24,7 @@
 
 | 橫書 | 直書 |
 |:---:|:---:|
-| <img src="images/tactical-horizontal.png" alt="橫書" width="560"> | <img src="images/tactical-vertical.png" alt="直書" width="210"> |
+| <img src="images/industrial-horizontal.png" alt="橫書" width="560"> | <img src="images/industrial-vertical.png" alt="直書" width="210"> |
 
 ## 靈動島，只留下這一句
 
@@ -32,7 +32,7 @@
 
 | 平常 | 滑鼠移上去 |
 |:---:|:---:|
-| <img src="images/tactical-island-rest.png" alt="平常" width="400"> | <img src="images/tactical-island-open.png" alt="滑鼠移上去" width="400"> |
+| <img src="images/industrial-island-rest.png" alt="平常" width="400"> | <img src="images/industrial-island-open.png" alt="滑鼠移上去" width="400"> |
 
 ## 做別的事，也不會擋到你
 
@@ -42,13 +42,23 @@
 
 字體、字級、顏色、質感和歌詞時間都能調整，改了馬上套用。部分歌曲有中文翻譯和羅馬拼音。介面有繁體中文、English 和日本語。
 
-<img src="images/tactical-settings-zh.png" alt="設定視窗的外觀頁" width="440">
+<img src="images/industrial-settings-zh.png" alt="設定視窗的外觀頁" width="440">
 
 ## 戰術介面
 
-用角框、編號、斜紋和時間軸，把歌詞畫面做成終端機的樣子。時間軸上的每個刻度就是一句歌詞。設定視窗和選單也是同樣的風格。在設定的「外觀」，歌詞可以改成簡潔的樣子，視窗可以改成透出桌面的液態玻璃。
+用角框、編號、斜紋、等高線和時間軸，把歌詞畫面做成終端機的樣子。時間軸上的每個刻度就是一句歌詞。設定視窗和選單也是同樣的風格。在設定的「外觀」，歌詞可以改成簡潔的樣子，視窗可以改成透出桌面的液態玻璃。
 
-<img src="images/tactical-tate.png" alt="全螢幕歌詞，封面有角框，下面是時間軸" width="100%">
+<img src="images/industrial-tate.png" alt="全螢幕歌詞，封面有角框，下面是時間軸" width="100%">
+
+## 戰術玻璃
+
+同樣的編號、標籤和時間軸，換成圓角和模糊的玻璃，玻璃會染上專輯封面的顏色，只留一個黃色重點。目前這句比較大，越遠的句子越模糊。在設定的「外觀」就能換上，系統匣的圖示也會跟著視窗的風格換。
+
+<img src="images/soft-glass-fullscreen.png" alt="全螢幕的戰術玻璃，歌詞靠左，封面往外發光" width="100%">
+
+| 小視窗 | 靈動島 |
+|:---:|:---:|
+| <img src="images/soft-glass-window.png" alt="小視窗的戰術玻璃" width="440"> | <img src="images/soft-glass-island.png" alt="靈動島的戰術玻璃" width="380"> |
 
 <sub>畫面由程式直接繪製，使用的是示範歌曲、歌詞和背景。</sub>
 

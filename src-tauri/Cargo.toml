@@ -1,6 +1,6 @@
 [package]
 name = "lyrisle"
-version = "2.1.0"
+version = "2.2.0"
 description = "桌面懸浮的同步歌詞，支援 Spotify 和 YouTube Music"
 edition = "2021"
 license = "GPL-3.0-only"

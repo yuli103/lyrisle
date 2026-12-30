@@ -16,7 +16,7 @@ Free · Windows 10 version 1809 or later · Works with the Spotify desktop app, 
 
 </div>
 
-<img src="images/tactical-fullscreen.png" alt="Full-screen lyrics with the cover on the left and words lighting up on the right" width="100%">
+<img src="images/industrial-fullscreen.png" alt="Full-screen lyrics with the cover on the left and words lighting up on the right" width="100%">
 
 ## Word by word, in either direction
 
@@ -24,7 +24,7 @@ Each word lights up as it is sung. Japanese songs are set vertically and other l
 
 | Horizontal | Vertical |
 |:---:|:---:|
-| <img src="images/tactical-horizontal.png" alt="Horizontal" width="560"> | <img src="images/tactical-vertical.png" alt="Vertical" width="210"> |
+| <img src="images/industrial-horizontal.png" alt="Horizontal" width="560"> | <img src="images/industrial-vertical.png" alt="Vertical" width="210"> |
 
 ## Island mode keeps just this line
 
@@ -32,7 +32,7 @@ Press `Ctrl+Alt+I` to tuck the lyrics into the top of the screen, showing only t
 
 | At rest | On hover |
 |:---:|:---:|
-| <img src="images/tactical-island-rest.png" alt="At rest" width="400"> | <img src="images/tactical-island-open.png" alt="On hover" width="400"> |
+| <img src="images/industrial-island-rest.png" alt="At rest" width="400"> | <img src="images/industrial-island-open.png" alt="On hover" width="400"> |
 
 ## Stays out of your way
 
@@ -42,13 +42,23 @@ Lock the lyrics and clicks pass straight through to the window behind. When you 
 
 Adjust the font, size, color, material and timing, and see each change right away. Some songs have Chinese translations and romanization (translations are off by default outside Chinese). The interface is available in English, Japanese and Traditional Chinese.
 
-<img src="images/tactical-settings-en.png" alt="The Appearance page in Settings" width="440">
+<img src="images/industrial-settings-en.png" alt="The Appearance page in Settings" width="440">
 
 ## A tactical look
 
-Frames, track numbers, hazard stripes and a timeline give the lyrics the feel of a field terminal. Every mark on the timeline is a line of the song. Settings and menus share the same style. In Settings under Appearance, you can switch the lyrics to a plain look and the windows to liquid glass that lets the desktop show through.
+Frames, track numbers, hazard stripes, contour lines and a timeline give the lyrics the feel of a field terminal. Every mark on the timeline is a line of the song. Settings and menus share the same style. In Settings under Appearance, you can switch the lyrics to a plain look and the windows to liquid glass that lets the desktop show through.
 
-<img src="images/tactical-tate.png" alt="Full-screen lyrics with a framed cover, a track number and a timeline" width="100%">
+<img src="images/industrial-tate.png" alt="Full-screen lyrics with a framed cover, a track number and a timeline" width="100%">
+
+## Tactical glass
+
+The same numbers, labels and timeline on rounded, blurred glass that takes on the color of the album cover, with a single yellow accent. The current line is larger, and lines further away fade into a blur. Pick it in Settings under Appearance. The tray icon changes with the style you choose for windows.
+
+<img src="images/soft-glass-fullscreen.png" alt="Tactical glass in full screen, with left-aligned lyrics and a glowing cover" width="100%">
+
+| Window | Island |
+|:---:|:---:|
+| <img src="images/soft-glass-window.png" alt="Tactical glass in a window" width="440"> | <img src="images/soft-glass-island.png" alt="Tactical glass in island mode" width="380"> |
 
 <sub>Images are drawn by the app itself, using a demo song, lyrics and background.</sub>
 

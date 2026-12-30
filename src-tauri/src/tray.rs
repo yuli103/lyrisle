@@ -142,7 +142,7 @@ pub fn hotkey(id: &str, taken: &[&str]) -> String {
         .map_or("", |(_, keys)| keys);
     if taken.contains(&id) {
         say!(
-            "{keys} 被其他程式占用",
+            "{keys}（被占用）",
             "{keys} (used by another app)",
             "{keys}（ほかのアプリが使用中）"
         )
@@ -332,6 +332,6 @@ mod tests {
         assert_eq!(version_label(&s(None, 2)), "（共 2 份）");
         assert_eq!(version_label(&s(None, 0)), "");
         assert_eq!(shorten("一二三四", 3), "一二…");
-        assert_eq!(hotkey("lock", &["lock"]), "Ctrl+Alt+L 被其他程式占用");
+        assert_eq!(hotkey("lock", &["lock"]), "Ctrl+Alt+L（被占用）");
     }
 }

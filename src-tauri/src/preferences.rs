@@ -490,7 +490,7 @@ fn view(
             &say!(
                 "只顯示目前這句，滑鼠移上去會展開。{}",
                 "Shows only the current line. Hover to expand it. {}",
-                "今の一行だけを表示し、マウスを乗せると広がります。{}",
+                "今の一行だけを表示。マウスで広がります。{}",
                 keys("island")
             ),
             switch("island", s.island),
@@ -530,8 +530,8 @@ fn view(
             tr(["往上隱藏", "Hide at the top", "上に隠す"]),
             tr([
                 "隱藏時，滑鼠碰到螢幕上緣就會滑下來。",
-                "While hidden, touch the top edge of the screen to slide it down.",
-                "隠れているときは、画面の上端にマウスを当てると下りてきます。",
+                "Touch the top edge of the screen to show it.",
+                "画面の上端にマウスを当てると下りてきます。",
             ]),
             options("islandHide", &ISLAND_HIDES, &s.island_hide),
         ),
@@ -558,7 +558,7 @@ fn view(
         item(
             tr(["這首歌的時間", "This song", "この曲の時間"]),
             &say!(
-                "每首歌分開記住。提前 {}，延後 {}",
+                "只調這首。提前 {}，延後 {}",
                 "Remembered for each song. Earlier {}, later {}",
                 "曲ごとに記憶します。早く {}、遅く {}",
                 keys("earlier"),

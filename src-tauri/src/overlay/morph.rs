@@ -193,7 +193,15 @@ fn joined(a: &Shot, b: &Shot, on: Anchor, scale: f32, k: f32) -> Option<Sheet> {
         Some((marks, sheet.opacity))
     };
     let ((xs, from), (ys, to)) = (side(a)?, side(b)?);
-    if xs.len() != ys.len() {
+    // 橫的短線變成直的，中間會變成一塊方塊壓到字，各自淡入淡出就好
+    let turned = |(x, y): (&Mark, &Mark)| match (x, y) {
+        (Mark::Fill { rect: x, .. }, Mark::Fill { rect: y, .. }) => {
+            let (flat, tall) = (|r: &Rect| r.w > r.h * 1.5, |r: &Rect| r.h > r.w * 1.5);
+            flat(x) && tall(y) || tall(x) && flat(y)
+        }
+        _ => false,
+    };
+    if xs.len() != ys.len() || xs.iter().zip(&ys).any(turned) {
         return None;
     }
     let marks: Option<Vec<Mark>> = xs.iter().zip(&ys).map(|(x, y)| between(x, y, k)).collect();

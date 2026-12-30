@@ -156,10 +156,8 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
             let next = update(app, |s| s.always_on_top = !s.always_on_top);
             win.set_topmost(next.always_on_top);
         }
-        "windowCover" => drop(update(app, |s| s.window_cover = !s.window_cover)),
         "translation" => drop(update(app, |s| s.translation = !s.translation)),
         "roman" => drop(update(app, |s| s.roman = !s.roman)),
-        "sideCover" => drop(update(app, |s| s.side_cover = !s.side_cover)),
         // 封面旁邊的箭頭，收放目前這個模式的
         "foldCover" => drop(update(app, |s| match s.fullscreen {
             true => s.side_cover = !s.side_cover,

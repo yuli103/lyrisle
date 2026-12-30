@@ -2,6 +2,10 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
+## Unreleased
+
+- The Settings window is simpler. Each page lists the common settings first and keeps the rest under More settings, with shorter notes. Window and About are now one page called General, and the two cover switches are now one Album cover setting under Appearance. Every setting is still there and keeps its value.
+
 ## 2.2.0
 
 - The tactical look picks up an industrial style: yellow and black hazard bars, the line number on a white plate, and a yellow mark in the lower right corner. Full screen and large windows also show contour lines that differ for every song. Button icons now have square corners.

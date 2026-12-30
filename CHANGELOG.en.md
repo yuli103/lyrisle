@@ -6,7 +6,7 @@ English notes start with the first version that has an English interface. Earlie
 
 - The tactical look picks up an industrial style: yellow and black hazard bars, the line number on a white plate, and a yellow mark in the lower right corner. Full screen and large windows also show contour lines that differ for every song. Button icons now have square corners.
 - New app icon: a one-color industrial label with a large music note. The tray and taskbar sizes are drawn separately, so they stay clear when small.
-- New third style, Tactical glass: the numbers, labels and timeline of the tactical look on rounded, blurred glass, with one yellow accent. Lyrics are left-aligned, the current line is larger, and lines further away are blurred. Pick it in Settings under Appearance, separately for the lyrics and for windows and menus. Tactical and liquid glass stay as they are.
+- New third style, Tactical glass: the numbers, labels and timeline of the tactical look on rounded, blurred glass, with one yellow accent. Lyrics are left-aligned, the current line is larger, and lines further away are blurred. Pick it in Settings under Appearance, separately for the lyrics and for windows and menus. Tactical and liquid glass stay as they are. The tray icon also comes in three versions and follows the style of windows and menus.
 
 ## 2.1.0
 

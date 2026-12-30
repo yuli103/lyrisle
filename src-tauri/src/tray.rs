@@ -1,15 +1,18 @@
 //! 系統匣的圖示和右鍵選單。只放常用的，其他設定在設定視窗（preferences.rs）。
 
 use crate::{
+    lock,
     overlay::Report,
     render::{
         lang::tr,
         menu::{self, Row, View},
         say,
+        tactical::{self, Skin},
     },
     settings::{Mode, Settings},
     window, App, HOTKEYS,
 };
+use std::sync::Mutex;
 use tauri::{
     image::Image,
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
@@ -17,20 +20,55 @@ use tauri::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 
-/// 系統匣的圖示很小，用照尺寸畫的那張，不拿大圖縮小
-fn sized(dpi: u32) -> &'static [u8] {
-    match dpi {
-        0..=96 => include_bytes!("../icons/16x16.png"),
-        97..=120 => include_bytes!("../icons/20x20.png"),
-        121..=144 => include_bytes!("../icons/24x24.png"),
-        _ => include_bytes!("../icons/32x32.png"),
+/// 系統匣現在是哪一種風格的圖示
+static SHOWN: Mutex<Option<Skin>> = Mutex::new(None);
+
+/// 系統匣的圖示很小，用照尺寸畫的那張，不拿大圖縮小。每種風格各有一套
+fn sized(look: Skin, dpi: u32) -> &'static [u8] {
+    macro_rules! set {
+        ($folder:literal) => {
+            [
+                include_bytes!(concat!("../icons/", $folder, "16x16.png")).as_slice(),
+                include_bytes!(concat!("../icons/", $folder, "20x20.png")),
+                include_bytes!(concat!("../icons/", $folder, "24x24.png")),
+                include_bytes!(concat!("../icons/", $folder, "32x32.png")),
+            ]
+        };
     }
+    let icons = match look {
+        Skin::Tactical => set!(""),
+        Skin::Soft => set!("soft/"),
+        Skin::Glass => set!("glass/"),
+    };
+    icons[match dpi {
+        0..=96 => 0,
+        97..=120 => 1,
+        121..=144 => 2,
+        _ => 3,
+    }]
+}
+
+fn icon(look: Skin) -> tauri::Result<Image<'static>> {
+    Image::from_bytes(sized(look, unsafe { GetDpiForSystem() }))
+}
+
+/// 視窗和選單換了風格，圖示跟著換；一樣的就不用動
+fn dress(tray: &TrayIcon) -> tauri::Result<()> {
+    let look = tactical::skin();
+    let mut shown = lock(&SHOWN);
+    if *shown != Some(look) {
+        tray.set_icon(Some(icon(look)?))?;
+        *shown = Some(look);
+    }
+    Ok(())
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
+    let look = tactical::skin();
     let mut builder = TrayIconBuilder::with_id("main");
-    if let Ok(icon) = Image::from_bytes(sized(unsafe { GetDpiForSystem() })) {
+    if let Ok(icon) = icon(look) {
         builder = builder.icon(icon);
+        *lock(&SHOWN) = Some(look);
     }
     builder
         .on_tray_icon_event(|tray, event| {
@@ -74,11 +112,14 @@ fn open(app: AppHandle) {
     });
 }
 
-/// 滑鼠移到圖示上時顯示歌名
+/// 圖示跟著風格，滑鼠移上去時顯示歌名
 pub fn refresh(app: &AppHandle) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id("main") else {
         return Ok(());
     };
+    if let Err(e) = dress(&tray) {
+        eprintln!("系統匣圖示換不了：{e}");
+    }
     let status = app.state::<App>().report();
     let song = playing(&status);
     let tip = say!("詞島\n{song}", "Lyrisle\n{song}", "Lyrisle\n{song}");
@@ -233,10 +274,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_icon_is_drawn_at_its_own_size() {
+    fn each_look_has_an_icon_drawn_at_its_own_size() {
         for (dpi, size) in [(96, 16), (120, 20), (144, 24), (192, 32)] {
-            let icon = Image::from_bytes(super::sized(dpi)).unwrap();
-            assert_eq!((icon.width(), icon.height()), (size, size));
+            let looks = [Skin::Tactical, Skin::Soft, Skin::Glass];
+            let icons = looks.map(|look| Image::from_bytes(sized(look, dpi)).unwrap());
+            for icon in &icons {
+                assert_eq!((icon.width(), icon.height()), (size, size));
+            }
+            assert_ne!(icons[0].rgba(), icons[1].rgba(), "每種風格的圖示不一樣");
+            assert_ne!(icons[1].rgba(), icons[2].rgba(), "每種風格的圖示不一樣");
+            assert_ne!(icons[0].rgba(), icons[2].rgba(), "每種風格的圖示不一樣");
         }
     }
 

@@ -120,6 +120,8 @@ pub struct Scene {
     pub(super) backdrop: Tween,
     /// 戰術玻璃後面的畫面準備好了，慢慢從一般的底色換過去
     pub(super) frosted: Tween,
+    /// 玻璃染上封面顏色的程度
+    pub(super) tinted: Tween,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -237,6 +239,7 @@ impl Scene {
             outdated: None,
             backdrop: Tween::default(),
             frosted: Tween::default(),
+            tinted: Tween::default(),
             song_lead: 0.0,
             tracker: Tracker::default(),
             lyrics: Lyrics::default(),
@@ -488,6 +491,7 @@ impl Scene {
             self.pictured,
             self.backdrop,
             self.frosted,
+            self.tinted,
             self.ink[0],
             self.ink[1],
             self.ink[2],
@@ -878,6 +882,7 @@ impl Scene {
         // 占滿螢幕時折射自己畫的背景，那裡已經有底色了
         let refract = self.view.full && self.settings.material == "glass";
         let soft = self.tactical.soft(now);
+        self.tinted.go(self.has_cover() as u8 as f32, now, 0.6);
         self.frosted
             .go((glass && self.settings.soft()) as u8 as f32, now, 0.25);
         let glass = glass && self.settings.material == "glass" || refract;
@@ -1029,6 +1034,7 @@ impl Scene {
             },
             frost: self.frosted.get(now) * soft,
             veil: 0.62,
+            tint: self.tinted.get(now),
             soft,
             // 占滿螢幕時背景一直都在，只有歌詞淡出
             opacity: if self.view.full { 1.0 } else { opacity },

@@ -375,6 +375,7 @@ impl Scene {
             _ => 1.0,
         };
         self.panel.go(panel, now, 0.4);
+        self.tinted.go(self.has_cover() as u8 as f32, now, 0.6);
         self.frosted.go((glass && soft) as u8 as f32, now, 0.25);
         self.backdrop.go(covered as u8 as f32, now, 0.6);
         let bare = 1.0 - self.panel.get(now).min(1.0);
@@ -521,6 +522,7 @@ impl Scene {
             art,
             frost: self.frosted.get(now) * glassy,
             veil: 0.62,
+            tint: self.tinted.get(now),
             soft: glassy,
             ground,
             panel: self.panel.get(now),

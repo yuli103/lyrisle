@@ -374,6 +374,7 @@ fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
         slab: look == Skin::Glass,
         frost: soft as u8 as f32,
         veil: tactical::VEIL,
+        tint: 0.0,
         soft: soft as u8 as f32,
         radius: tactical::radius(),
         opacity: m.card,

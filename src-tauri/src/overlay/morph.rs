@@ -594,6 +594,7 @@ pub fn blend(
         // 後面的畫面只有一開始有，慢慢變成一般的底色
         frost: from.frost * (1.0 - plain),
         veil: from.veil,
+        tint: from.tint,
         texts,
         bar,
         corners: (from.corners.0 * from.opacity * controls, from.corners.1),

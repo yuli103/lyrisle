@@ -113,6 +113,8 @@ pub struct Picture {
     /// 戰術玻璃：底色有多少換成後面畫面模糊成的玻璃，以及玻璃上蓋的底色多深
     pub frost: f32,
     pub veil: f32,
+    /// 戰術玻璃：玻璃染上多少封面的顏色，桌面的顏色跟著退後
+    pub tint: f32,
     /// 戰術玻璃有多少：按鈕變成膠囊，背景亮一點
     pub soft: f32,
     /// 玻璃折射的是自己畫的背景，不是後面的桌面
@@ -552,6 +554,13 @@ impl Painter {
             self.glass.slab(rect, round, bevel, &paint)
         };
         let frosted = p.frost > 0.0 && self.glass.ready();
+        // 讀不到封面時維持原本的玻璃
+        let tint = match self.blurred {
+            Some(_) => p.tint,
+            None => 0.0,
+        };
+        // 鎖定後的底色可以調淡，玻璃跟著淡
+        let seen = p.frost * (p.panel / 0.5).min(1.0);
         if frosted {
             // 玻璃還沒完全出現時，下面是一般的底色
             let (whole, round) = p.whole();
@@ -563,16 +572,16 @@ impl Painter {
             self.glass.begin(view, p.size);
             let r = self.base.rect(&whole);
             let paint = Paint {
-                // 鎖定後的底色可以調淡，玻璃跟著淡
-                opacity: p.opacity * p.frost * (p.panel / 0.5).min(1.0),
+                opacity: p.opacity * seen,
                 ground: p.ground,
-                panel: p.veil,
-                dim: 1.0,
+                panel: p.veil + (0.42 - p.veil) * tint,
+                dim: 1.0 - 0.6 * tint,
                 ..Default::default()
             };
             let zoom = self.base.zoom;
             self.glass
                 .slab([r.x, r.y, r.w, r.h], round * zoom, 11.0 * zoom, &paint);
+            self.session(|s| s.wash(p, [0.5, 0.42], tint * seen).map(|_| ()))?;
         }
         self.session(|s| s.within(p, |s| s.back(p, !slab && !frosted)))?;
         let behind = p.refract.then(|| Back {
@@ -739,19 +748,17 @@ impl Painter {
         }
     }
 
-    fn back(&mut self, p: &Picture, solid: bool) -> Result<()> {
+    /// 鋪上模糊的封面，再壓暗，白色的封面上也要看得清楚字
+    fn wash(&mut self, p: &Picture, [color, dark]: [f32; 2], amount: f32) -> Result<()> {
         let (whole, radius) = p.whole();
-        if solid && p.panel > 0.0 {
-            self.fill(&whole, radius, p.ground, p.panel * p.opacity);
-        }
         let layers = [
             (&self.old.1, p.past > 0.0, 1.0),
             (&self.blurred, true, 1.0 - p.past),
         ];
-        let layers = layers.into_iter().filter(|l| l.1 && p.backdrop > 0.0);
-        let mut dark = false;
+        let layers = layers.into_iter().filter(|l| l.1 && amount > 0.0);
+        let mut any = false;
         for (soft, share) in layers.filter_map(|(soft, _, share)| Some((soft.as_ref()?, share))) {
-            dark = true;
+            any = true;
             // 正方形的圖蓋滿整個畫面，多的裁掉；邊緣最平，再放大一點
             let side = whole.w.max(whole.h) * 1.1;
             let place = Rect::new(
@@ -760,7 +767,7 @@ impl Painter {
                 side,
                 side,
             );
-            let alpha = p.backdrop * p.opacity * share;
+            let alpha = color * amount * p.opacity * share;
             // 直角也要裁：換樣子時框比畫布小，沒裁的背景會跑到框的外面
             let mode = match radius > 0.0 {
                 true => D2D1_INTERPOLATION_MODE_LINEAR,
@@ -771,15 +778,18 @@ impl Painter {
                 self.pave(soft, &whole, radius, (place.x, place.y, zoom), mode, alpha)?;
             }
         }
-        if dark {
-            // 壓暗，白色的封面上也要看得清楚字
-            self.fill(
-                &whole,
-                radius,
-                p.ground,
-                (0.72 - 0.12 * p.soft) * p.backdrop * p.opacity,
-            );
+        if any {
+            self.fill(&whole, radius, p.ground, dark * amount * p.opacity);
         }
+        Ok(())
+    }
+
+    fn back(&mut self, p: &Picture, solid: bool) -> Result<()> {
+        let (whole, radius) = p.whole();
+        if solid && p.panel > 0.0 {
+            self.fill(&whole, radius, p.ground, p.panel * p.opacity);
+        }
+        self.wash(p, [1.0, 0.72 - 0.12 * p.soft], p.backdrop)?;
         let (Some(art), Some(image)) = (&p.art, &self.art) else {
             return Ok(());
         };
@@ -803,6 +813,7 @@ impl Painter {
             );
             self.fill(&r, round + grow, [0.0; 3], alpha * shade);
         }
+        self.halo(p, art, round)?;
         let old = self.old.0.as_ref().filter(|_| p.past > 0.0);
         if let Some(old) = old {
             self.photo(old, &art.rect, round, 1.0, alpha)?;
@@ -814,7 +825,51 @@ impl Painter {
             round,
             1.0 + 0.08 * p.past,
             alpha * (1.0 - p.past),
-        )
+        )?;
+        // 一圈很淡的亮邊，封面像嵌在玻璃裡
+        let edge = 0.16 * p.soft * alpha;
+        if edge > 0.0 {
+            let r = &art.rect;
+            let shape = D2D1_ROUNDED_RECT {
+                rect: Rect::new(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0).d2d(),
+                radiusX: round,
+                radiusY: round,
+            };
+            unsafe {
+                self.brush.SetColor(&rgba([1.0; 3], edge));
+                self.canvas
+                    .DrawRoundedRectangle(&shape, &self.brush, 1.0, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// 戰術玻璃：封面的顏色往外暈開，和背景接在一起
+    fn halo(&self, p: &Picture, art: &Art, round: f32) -> Result<()> {
+        const STEPS: i32 = 24;
+        let strength = p.soft * art.opacity * ((art.rect.w - 80.0) / 80.0).clamp(0.0, 1.0);
+        let layers = [(&self.old.1, p.past), (&self.blurred, 1.0 - p.past)];
+        for (soft, share) in layers {
+            let Some(soft) = soft.as_ref().filter(|_| strength * share > 0.0) else {
+                continue;
+            };
+            for i in 1..=STEPS {
+                let k = i as f32 / STEPS as f32;
+                let grow = art.rect.w * 0.2 * k;
+                let r = Rect::new(
+                    art.rect.x - grow,
+                    art.rect.y - grow,
+                    art.rect.w + grow * 2.0,
+                    art.rect.h + grow * 2.0,
+                );
+                let zoom = r.w / unsafe { soft.GetSize() }.width;
+                let mode = D2D1_INTERPOLATION_MODE_LINEAR;
+                // 越外面越淡，看不出一層一層的邊
+                let alpha = 0.045 * (1.0 - k) * strength * share;
+                unsafe { self.pave(soft, &r, round + grow, (r.x, r.y, zoom), mode, alpha)? };
+            }
+        }
+        Ok(())
     }
 
     fn photo(

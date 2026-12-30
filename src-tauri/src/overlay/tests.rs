@@ -75,10 +75,14 @@ fn japanese() -> Vec<Line> {
 /// 畫 t 秒時的樣子；先走過前面的時間，動畫才會到位
 fn shot(bench: &mut Bench, scene: &mut Scene, name: &str, css: (u32, u32), scale: f32, t: f64) {
     let size = ((css.0 as f32 * scale) as u32, (css.1 as f32 * scale) as u32);
-    let photo = back(size, |x, y| {
-        let v = |f: f32, p: f32| (((x * f + y * 0.011 + p).sin() * 0.5 + 0.5) * 110.0 + 70.0) as u8;
-        [v(0.006, 0.0), v(0.009, 2.0), v(0.004, 4.0)]
-    });
+    let photo = match scene.settings.soft {
+        true => dusk(size),
+        false => back(size, |x, y| {
+            let v =
+                |f: f32, p: f32| (((x * f + y * 0.011 + p).sin() * 0.5 + 0.5) * 110.0 + 70.0) as u8;
+            [v(0.006, 0.0), v(0.009, 2.0), v(0.004, 4.0)]
+        }),
+    };
     let glass = scene.settings.material == "glass" || scene.behind_glass();
     if glass {
         bench.look(&photo, size);
@@ -1041,7 +1045,7 @@ fn the_island_hides_only_as_chosen() {
 fn previews_of_the_island() {
     let bench = &mut Bench::new();
     let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
-    bench.painter.set_art(&cover);
+    let sunset = cover_file("art-sunset", sunset_cover);
     for (name, style, shape, hover, tactical) in [
         ("rest", "black", "pill", false, true),
         ("open", "black", "pill", true, true),
@@ -1064,6 +1068,9 @@ fn previews_of_the_island() {
         });
         let mut s = scene(s, Status::Ok, noted());
         s.cover = Some(("示範曲".into(), "Demo".into()));
+        bench
+            .painter
+            .set_art(if s.settings.soft { &sunset } else { &cover });
         if hover {
             s.point(Some((390.0, 20.0)), START + 4.0);
         }
@@ -1722,7 +1729,8 @@ fn previews_of_the_soft_look() {
 fn previews_of_a_look(soft: bool, prefix: &str) {
     let bench = &mut Bench::new();
     let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
-    bench.painter.set_art(&cover);
+    let sunset = cover_file("art-sunset", sunset_cover);
+    bench.painter.set_art(if soft { &sunset } else { &cover });
     for (name, layout, full, side, css, t) in [
         ("full-start", Layout::Classic, true, true, (1920, 1080), 9.0),
         (
@@ -1850,6 +1858,95 @@ fn night(size: (u32, u32), lift: f32, lights: &[[f32; 4]]) -> Vec<u8> {
         let noise = ((x * 9127.1 + y * 3571.7).sin() * 43758.547).fract().abs() - 0.5;
         color.map(|c| (c + noise + 0.5) as u8)
     })
+}
+
+/// 傍晚的桌布：淡藍到粉橘的天空，下面是幾層山
+fn dusk(size: (u32, u32)) -> Vec<u8> {
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    back(size, |x, y| {
+        let (x, y) = (x / w, y / h);
+        let mix = |a: [f32; 3], b: [f32; 3], k: f32| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k);
+        let mut color = mix([96.0, 128.0, 168.0], [226.0, 178.0, 156.0], y.min(1.0));
+        for (base, tall, turn, hill) in [
+            (0.52, 0.08, 5.0, [128.0, 126.0, 152.0]),
+            (0.66, 0.07, 8.0, [84.0, 92.0, 122.0]),
+            (0.82, 0.06, 11.0, [46.0, 56.0, 80.0]),
+        ] {
+            let top = base + (x * turn + base * 9.0).sin() * tall;
+            color = mix(color, hill, ((y - top) * h).clamp(0.0, 1.0));
+        }
+        color.map(|c| c as u8)
+    })
+}
+
+/// 把畫出來的示範封面存成圖檔再讀回來
+fn cover_file(name: &str, paint: impl Fn(f32, f32) -> [u8; 3]) -> Vec<u8> {
+    save(name, (600, 600), &back((600, 600), paint));
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/target/preview");
+    std::fs::read(format!("{folder}/{name}.png")).unwrap()
+}
+
+/// 封面：海上的夕陽
+fn sunset_cover(x: f32, y: f32) -> [u8; 3] {
+    let k = y / 600.0;
+    let mut color = [122.0 + 170.0 * k, 78.0 + 92.0 * k, 138.0 - 20.0 * k];
+    let sun = (92.0 - (x - 300.0).hypot(y - 330.0)).clamp(0.0, 1.0);
+    for (c, s) in color.iter_mut().zip([255.0, 214.0, 182.0]) {
+        *c += (s - *c) * sun;
+    }
+    if y > 390.0 {
+        let wave = ((y - 390.0) / 14.0 + (x / 70.0).sin() * 0.6).sin() * 0.5 + 0.5;
+        color = [96.0 + 50.0 * wave, 52.0 + 30.0 * wave, 98.0 + 16.0 * wave];
+    }
+    color.map(|c| c as u8)
+}
+
+#[test]
+fn soft_glass_takes_the_color_of_the_cover() {
+    let bench = &mut Bench::new();
+    let css = (1100, 500);
+    let covers = [
+        ("night", cover_file("art-night", night_cover)),
+        ("sunset", cover_file("art-sunset", sunset_cover)),
+        ("white", cover_file("art-white", |_, _| [250; 3])),
+    ];
+    let mut seen = Vec::new();
+    for (name, art) in &covers {
+        bench.painter.set_art(art);
+        let s = Settings {
+            soft: true,
+            window_cover: true,
+            ..settings(Layout::Classic, false)
+        };
+        let mut s = scene(s, Status::Ok, long_song(&CHINESE));
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        let photo = dusk(css);
+        bench.look(&photo, css);
+        let mut last = Picture::default();
+        for i in 0..80 {
+            let now = START + 20.0 + i as f64 / 16.0;
+            last = s.picture(&bench.painter.text, css, 1.0, true, now);
+        }
+        let pixels = bench.render(&photo, &last);
+        save(&format!("soft-cover-{name}"), css, &pixels);
+        // 右邊沒有字的地方
+        let mut sum = [0.0f32; 3];
+        for y in 100..400 {
+            for x in 850..1050 {
+                let at = (y * css.0 as usize + x) * 4;
+                (0..3).for_each(|i| sum[i] += pixels[at + 2 - i] as f32 / 60000.0);
+            }
+        }
+        seen.push(sum);
+    }
+    let [night, sunset, white] = seen[..] else {
+        unreachable!()
+    };
+    assert!(night[2] > night[0] + 6.0, "{night:?}");
+    assert!(sunset[0] > sunset[2] + 6.0, "{sunset:?}");
+    // 白色的封面配上亮的桌面，白字還是要看得清楚
+    let back = render::painter::luminance(white.map(|c| c / 255.0));
+    assert!(1.05 / (back + 0.05) > 4.5, "{white:?}");
 }
 
 /// 封面：夜裡的山坡和一盞燈

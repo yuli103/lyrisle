@@ -1160,8 +1160,13 @@ impl Scene {
         let soft = self.settings.soft();
         let haze = match (soft, self.view.full) {
             (false, _) => 0.0,
-            (_, true) => 0.022,
+            (_, true) => 0.03,
             _ => 0.012,
+        };
+        // 全螢幕時，目前這句的上面要寫第幾句
+        let lift = match soft && self.view.full && !v {
+            true => self.em() * 0.36,
+            false => 0.0,
         };
         for i in 0..self.stage.rows.len() {
             let row = &self.stage.rows[i];
@@ -1186,7 +1191,8 @@ impl Scene {
             row.size = Some(size);
             let k = row.scale.get(now);
             let blur = row.blur.get(now) * haze;
-            let middle = row.shift.get(now) + row.start + row.depth / 2.0;
+            let above = row.past.get(now) * lift;
+            let middle = row.shift.get(now) + row.start + row.depth / 2.0 - above;
             let at = if v {
                 // 由右往左排；縮小時頂端仍然對齊
                 (right - middle + (block / 2.0 - size.main.0) * k, top)

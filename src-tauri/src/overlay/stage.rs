@@ -52,6 +52,8 @@ pub struct Row {
     pub focus: Tween,
     /// 離目前這句越遠越模糊，1 是一句的距離
     pub blur: Tween,
+    /// 1 代表已經唱過，目前這句上面要多留一點空間時往上讓
+    pub past: Tween,
 }
 
 #[derive(Default)]
@@ -79,6 +81,7 @@ impl Stage {
                 scale: Tween::at(1.0),
                 focus: Tween::default(),
                 blur: Tween::default(),
+                past: Tween::default(),
             })
             .collect();
         self.current = None;
@@ -206,6 +209,8 @@ impl Stage {
                 None => i,
             };
             row.blur.go(far.min(3) as f32, now, time(0.4));
+            let past = current.is_some_and(|c| i < c);
+            row.past.go(past as u8 as f32, now, time(0.4));
             row.focus.go(is_current as u8 as f32, now, time(0.26));
         }
     }
@@ -225,7 +230,7 @@ impl Stage {
 
     pub fn moving(&self, now: f64) -> bool {
         self.rows.iter().any(|r| {
-            [r.shift, r.opacity, r.scale, r.focus, r.blur]
+            [r.shift, r.opacity, r.scale, r.focus, r.blur, r.past]
                 .iter()
                 .any(|t| t.moving(now))
         })

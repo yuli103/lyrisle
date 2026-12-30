@@ -196,7 +196,7 @@ impl Scene {
             wrap: key.room,
             spacing: if rest && row.is_some() { 0.5 } else { 0.0 },
             leading: 1.28,
-            center: true,
+            center: !soft,
             trim: false,
         };
         let main = style(if rest { em * 0.72 } else { em }, self.face);
@@ -488,6 +488,7 @@ impl Scene {
             cut,
             line: Rect::new(rect.x, rect.y + head - HIGH, rect.w, a.1 + HIGH * 2.0),
             radius,
+            rim: frame,
             text: rect.x + edge,
             bars: rect.x + rect.w - mix(14.0, 20.0, shown) - BARS,
             foot: rect.y + rect.h - self.toolbar.rect.h - 2.0,

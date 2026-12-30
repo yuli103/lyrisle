@@ -20,21 +20,25 @@ impl Tactical {
     pub(super) fn soft_sheet(&self, p: &Panel, grown: f32, measure: Measure) -> Vec<Sheet> {
         let hot = accent(p.state.color, GOLD);
         // 小視窗沒有底色時，只留下目前這句的記號
-        let seen = if p.full { 1.0 } else { p.solid.min(1.0) };
+        let seen = if p.full {
+            1.0
+        } else {
+            (p.solid / 0.6).min(1.0)
+        };
         let mut frame = Vec::new();
         if !p.full && seen > 0.0 {
             frame.push(rim(&Rect::new(0.0, 0.0, p.w, p.h), p.radius, 0.17 * seen));
         }
-        let u = if p.full { p.grow } else { 1.25 };
+        let u = if p.full { p.grow } else { 1.45 };
         let side = match (p.full, p.vertical) {
             (true, _) => p.w * 0.05,
             (_, true) => 18.0,
-            _ => 24.0,
+            _ => 26.0,
         };
         let right = p.w - side;
         let mut head = Vec::new();
         let tall = 12.0 * u;
-        let top = if p.full { p.h * 0.034 } else { 7.0 };
+        let top = if p.full { p.h * 0.034 } else { 9.0 };
         let boot = grown * seen;
         if p.full || p.headed {
             let count = p.full || !p.footed;
@@ -185,10 +189,10 @@ impl Tactical {
     /// 靈動島：平常只有右邊的音量條；展開時多一排標籤，和下面的時間軸
     pub(super) fn soft_strip(&self, s: &Strip, measure: Measure) -> Vec<Sheet> {
         let hot = accent(s.state.color, GOLD);
-        let (f, seen) = (&s.frame, s.solid.min(1.0));
-        let frame = vec![rim(f, s.radius, 0.17 * seen)];
+        let (f, seen) = (&s.frame, (s.solid / 0.5).min(1.0));
+        let frame = vec![rim(&s.rim, s.radius, 0.17 * seen)];
         let (mut head, mut foot, mut time) = (Vec::new(), Vec::new(), Vec::new());
-        let small = 7.4;
+        let small = 9.0;
         let open = seen * s.open;
         let (left, right) = (f.x + 20.0, f.x + f.w - 20.0);
         let middle = s.foot - FOOT / 2.0;
@@ -197,7 +201,7 @@ impl Tactical {
             let (_, h) = measure("0", &style(small));
             let y = top + (10.5 - h) / 2.0;
             let mut x = s.text;
-            let bar = Rect::new(x, top + 4.0, 12.0, 2.6);
+            let bar = Rect::new(x, top + 3.9, 12.0, 2.8);
             head.push(pill(bar, 1.3, hot, open));
             x += 17.0;
             let code = format!("TRACK {}", self.label());

@@ -756,6 +756,7 @@ pub struct Strip<'a> {
     pub state: &'a State,
     /// 以下只有戰術玻璃用到：圓角、文字和音量條的左緣、按鈕的上緣
     pub radius: f32,
+    pub rim: Rect,
     pub text: f32,
     pub bars: f32,
     pub foot: f32,

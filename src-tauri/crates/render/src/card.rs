@@ -279,7 +279,7 @@ fn label(page: &Page, m: &Moment) -> Sheet {
         clip: Rect::new(0.0, 0.0, w, h),
         opacity: m.card,
         marks: vec![
-            pill(Rect::new(PAD, 13.5, 16.0, 3.0), 1.5, GOLD, 1.0),
+            pill(Rect::new(PAD, 16.5, 16.0, 3.0), 1.5, GOLD, 1.0),
             word("LYRISLE".into(), 8.5, (PAD + 22.0, 10.0), WHITE, 0.6),
         ],
         ..Default::default()

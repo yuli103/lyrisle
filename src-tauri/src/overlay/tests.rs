@@ -1211,7 +1211,7 @@ fn soft_glass_changes_modes_without_losing_the_line() {
         let mut s = scene(s, Status::Ok, noted());
         s.cover = Some(("示範曲".into(), "Demo".into()));
         let mut last = Picture::default();
-        walk(bench, &mut s, size, (7.0, 9.0), |_, p, _| last = p.clone());
+        walk(bench, &mut s, size, (6.0, 8.0), |_, p, _| last = p.clone());
         (last, at, s.line())
     };
     let looks = ["window", "island", "full"].map(|m| (m, look(m)));

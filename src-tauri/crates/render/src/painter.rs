@@ -564,7 +564,7 @@ impl Painter {
             let r = self.base.rect(&whole);
             let paint = Paint {
                 // 鎖定後的底色可以調淡，玻璃跟著淡
-                opacity: p.opacity * p.frost * (p.panel / 0.78).min(1.0),
+                opacity: p.opacity * p.frost * (p.panel / 0.5).min(1.0),
                 ground: p.ground,
                 panel: p.veil,
                 dim: 1.0,
@@ -1160,7 +1160,7 @@ impl Painter {
             r if r > 6.0 => 9.0,
             _ => 0.0,
         };
-        let long = (radius + 5.0).max(14.0);
+        let long = (radius + 1.0).max(14.0);
         // 每一角都是「直線、圓角、直線」
         let corner = |x: f32, y: f32, dx: f32, dy: f32, width: f32, alpha: f32| -> Result<()> {
             unsafe {
@@ -1181,6 +1181,29 @@ impl Painter {
             }
             Ok(())
         };
+        if p.soft > 0.5 {
+            // 圓角和亮邊已經標出範圍，只留縮放把手：和圓角同心的一小段弧
+            let round = p.radius.max(14.0);
+            let (cx, cy, r) = (right - round, bottom - round, round - 6.0);
+            let at = |turn: f32, r: f32| {
+                let turn = turn.to_radians();
+                Vector2::new(cx + r * turn.cos(), cy + r * turn.sin())
+            };
+            unsafe {
+                let path = self.canvas.GetFactory()?.CreatePathGeometry()?;
+                let sink = path.Open()?;
+                sink.BeginFigure(at(15.0, r), D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
+                    point1: at(45.0, r / 30f32.to_radians().cos()),
+                    point2: at(75.0, r),
+                });
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                sink.Close()?;
+                self.brush.SetColor(&rgba(p.color, alpha * p.soft));
+                self.canvas.DrawGeometry(&path, &self.brush, 2.0, None);
+            }
+            return Ok(());
+        }
         corner(left + inset, top + inset, 1.0, 1.0, 1.5, alpha)?;
         corner(right - inset, top + inset, -1.0, 1.0, 1.5, alpha)?;
         corner(left + inset, bottom - inset, 1.0, -1.0, 1.5, alpha)?;

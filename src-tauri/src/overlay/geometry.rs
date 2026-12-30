@@ -263,11 +263,11 @@ impl View {
         // 歌詞優先，剩下的空間太小就不放
         if self.above() {
             let size = (high * 0.24).clamp(56.0, 120.0);
-            (high - size - GAP >= 160.0).then(|| Rect::new(room.x, room.y, room.w, size))
+            (high - size - self.gap() >= 160.0).then(|| Rect::new(room.x, room.y, room.w, size))
         } else {
             let size = high.min(w * 0.33);
             let least = if self.vertical { 120.0 } else { 200.0 };
-            (size >= 32.0 && room.w - size - GAP >= least)
+            (size >= 32.0 && room.w - size - self.gap() >= least)
                 .then(|| Rect::new(room.x, room.y, size, high))
         }
     }
@@ -288,7 +288,12 @@ impl View {
 
     /// 占滿螢幕時的字級
     pub fn full_size(&self) -> f32 {
-        self.w.min(self.h) * 0.05
+        self.w.min(self.h) * if self.soft { 0.06 } else { 0.05 }
+    }
+
+    /// 封面和歌詞之間；戰術玻璃在目前這句的左邊有一條記號，要多留一點
+    fn gap(&self) -> f32 {
+        GAP + if self.soft { 14.0 } else { 0.0 }
     }
 
     fn small(&self) -> bool {
@@ -334,7 +339,7 @@ impl View {
     pub fn stage(&self) -> Rect {
         let mut room = self.room();
         if let Some(panel) = self.side_panel() {
-            let gap = if self.full { self.w * 0.06 } else { GAP };
+            let gap = if self.full { self.w * 0.06 } else { self.gap() };
             if self.above() {
                 let top = panel.y + panel.h + gap;
                 (room.h, room.y) = (room.y + room.h - top, top);
@@ -375,13 +380,18 @@ impl View {
         } else {
             (12.0, 24.0)
         };
+        let side = side + if self.soft { 6.0 } else { 0.0 };
         // 解鎖時讓出工具列的位置
         let bar = match (self.unlocked && !self.bar_on_hover(), self.tight()) {
             (false, _) => edge,
             (true, true) => 38.0,
             (true, false) => 50.0,
         };
-        let top = if self.headed() { 24.0 } else { edge };
+        let top = match (self.headed(), self.soft) {
+            (true, true) => 32.0,
+            (true, _) => 24.0,
+            _ => edge,
+        };
         // 字不能碰到時間軸
         let foot = match self.strips && self.h >= LOW {
             true if self.footed() => 12.0,
@@ -652,13 +662,18 @@ impl View {
             (true, _) => room.y,
             _ => room.x,
         };
-        if !self.unlocked || self.bar_on_hover() && !self.full || margin < edge + thick {
+        // 戰術玻璃在目前這句的左邊還有一條記號
+        let mark = match self.soft && !above && !self.full {
+            true => 10.0,
+            false => 0.0,
+        };
+        if !self.unlocked || self.bar_on_hover() && !self.full || margin < edge + thick + mark {
             return None;
         }
         let near = |start: f32, length: f32| match (self.side, self.full) {
             (false, _) => edge,
             (true, true) => start + length + self.w * 0.025,
-            (true, false) => start + length + (GAP - thick) / 2.0,
+            (true, false) => start + length + (self.gap() - thick) / 2.0,
         };
         Some(if above {
             let y = near(panel.y, panel.h).min(self.stage().y - thick);

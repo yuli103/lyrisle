@@ -1,7 +1,11 @@
 //! 自己畫的視窗共用的部分：每個視窗有自己的執行緒，用計時器重畫；
 //! 這樣拖曳視窗時動畫也不會停。
 
-use crate::{capture::Capture, painter::Painter, tactical};
+use crate::{
+    capture::Capture,
+    painter::Painter,
+    tactical::{self, Skin},
+};
 use std::{cell::RefCell, sync::mpsc, thread::JoinHandle};
 use windows::{
     core::{w, Result, HSTRING, PCWSTR},
@@ -180,7 +184,7 @@ impl Behind {
             off: false,
             solid: true,
         };
-        if !tactical::on() {
+        if tactical::skin() != Skin::Tactical {
             behind.open();
         }
         behind
@@ -202,7 +206,7 @@ impl Behind {
     /// 回傳玻璃有沒有東西可以看、和上次比有沒有變
     pub fn look(&mut self, painter: &mut Painter, r: &RECT) -> Result<(bool, bool)> {
         // 在設定裡換了樣子
-        if self.solid != tactical::on() {
+        if self.solid != (tactical::skin() == Skin::Tactical) {
             if self.solid {
                 self.open();
             } else {

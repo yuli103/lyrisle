@@ -52,7 +52,7 @@ impl State {
         (done * CELLS as f32).ceil() as usize
     }
 
-    fn count(&self) -> String {
+    pub(super) fn count(&self) -> String {
         format!("{:02} / {:02}", self.line.0, self.line.1)
     }
 }
@@ -81,6 +81,11 @@ pub struct Panel<'a> {
     pub under: f32,
     pub targets: &'a [Target],
     pub state: &'a State,
+    /// 底色的圓角，以及封面的圓角是邊長的幾倍
+    pub radius: f32,
+    pub round: f32,
+    /// 工具列出現了多少
+    pub covered: f32,
 }
 
 #[derive(Default)]
@@ -90,6 +95,8 @@ pub struct Tactical {
     code: u32,
     boot: Tween,
     there: Tween,
+    /// 換成戰術玻璃多少
+    round: Tween,
 }
 
 fn hash(text: &str) -> u32 {
@@ -98,25 +105,31 @@ fn hash(text: &str) -> u32 {
 }
 
 /// 有顏色的歌詞就用它當強調色，畫面上才不會有兩種顏色
-pub fn accent(ink: [f32; 3]) -> [f32; 3] {
+pub fn accent(ink: [f32; 3], base: [f32; 3]) -> [f32; 3] {
     let most = ink.iter().fold(0.0f32, |a, &b| a.max(b));
     let least = ink.iter().fold(1.0f32, |a, &b| a.min(b));
     // 慢慢換過去，換歌時顏色才不會跳
     let k = ((most - least) / 0.12).clamp(0.0, 1.0);
-    std::array::from_fn(|i| SIGNAL[i] + (ink[i] - SIGNAL[i]) * k)
+    std::array::from_fn(|i| base[i] + (ink[i] - base[i]) * k)
 }
 
-fn clock(seconds: f64) -> String {
+pub(super) fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0) as u64;
     format!("{:02}:{:02}", s / 60, s % 60)
 }
 
 /// 量字的寬和高
-type Measure<'a> = &'a dyn Fn(&str, &Style) -> (f32, f32);
+pub(super) type Measure<'a> = &'a dyn Fn(&str, &Style) -> (f32, f32);
 
 impl Tactical {
     /// 每張畫面先呼叫一次
-    pub fn step(&mut self, on: bool, song: &str, now: f64) {
+    pub fn step(&mut self, on: bool, soft: bool, song: &str, now: f64) {
+        // 從簡潔換過來時直接是新的樣子，不用先經過另一種
+        match self.there.get(now) > 0.0 {
+            true if on => self.round.go(soft as u8 as f32, now, 0.4),
+            true => {}
+            false => self.round = Tween::at(soft as u8 as f32),
+        }
         self.there.go(on as u8 as f32, now, 0.4);
         if song != self.song {
             self.song = song.into();
@@ -127,28 +140,49 @@ impl Tactical {
     }
 
     pub fn moving(&self, now: f64) -> bool {
-        self.there.moving(now) || self.there.get(now) > 0.0 && self.boot.moving(now)
+        self.there.moving(now)
+            || self.round.moving(now)
+            || self.there.get(now) > 0.0 && self.boot.moving(now)
     }
 
     pub fn there(&self, now: f64) -> f32 {
         self.there.get(now)
     }
 
+    /// 直角和斜切的程度
+    pub fn sharp(&self, now: f64) -> f32 {
+        self.there.get(now) * (1.0 - self.round.get(now))
+    }
+
+    /// 戰術玻璃的程度
+    pub fn soft(&self, now: f64) -> f32 {
+        self.there.get(now) * self.round.get(now)
+    }
+
     /// 像器材編號的歌曲代號
-    fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         format!("{:02X}-{:04}", self.code >> 24, self.code % 10_000)
     }
 
     pub fn sheet(&self, p: &Panel, opacity: f32, now: f64, measure: Measure) -> Vec<Sheet> {
-        let opacity = opacity * self.there.get(now);
-        if opacity <= 0.0 {
-            return Vec::new();
-        }
         let boot = match self.song.is_empty() {
             true => 1.0,
             false => self.boot.get(now),
         };
-        let hot = accent(p.state.color);
+        let clip = Rect::new(0.0, 0.0, p.w, p.h);
+        let (sharp, soft) = (self.sharp(now) * opacity, self.soft(now) * opacity);
+        let mut all = Vec::new();
+        if sharp > 0.0 {
+            all.extend(finish(self.sharp_sheet(p, boot, measure), clip, sharp));
+        }
+        if soft > 0.0 {
+            all.extend(finish(self.soft_sheet(p, boot, measure), clip, soft));
+        }
+        all
+    }
+
+    fn sharp_sheet(&self, p: &Panel, boot: f32, measure: Measure) -> Vec<Sheet> {
+        let hot = accent(p.state.color, SIGNAL);
         let mut sheets = self.edges(p, boot, hot, measure);
         // 封面的角框和目前這句的標記，換樣子時要跟著封面和字走
         let mut cover = Vec::new();
@@ -163,7 +197,7 @@ impl Tactical {
             sheet(cover, Anchor::Art, Rect::default()),
             sheet(line, Anchor::Line, Rect::default()),
         ]);
-        finish(sheets, Rect::new(0.0, 0.0, p.w, p.h), opacity)
+        sheets
     }
 
     /// 視窗和全螢幕用同一套：格點、倒三角、上面的標籤、下面的時間軸。
@@ -433,15 +467,25 @@ impl Tactical {
         }
     }
 
-    /// 靈動島：和視窗同一套，縮到只剩目前這句的箭頭、斜線和時間軸；展開時上面多一排標籤
+    /// 靈動島上的線條，照現在是哪一種樣子
     pub fn strip(&self, s: &Strip, now: f64, measure: Measure) -> Vec<Sheet> {
+        let mut all = self.sharp_strip(s, now, measure);
+        let soft = self.soft(now);
+        if soft > 0.0 {
+            all.extend(finish(self.soft_strip(s, measure), s.frame, soft));
+        }
+        all
+    }
+
+    /// 靈動島：和視窗同一套，縮到只剩目前這句的箭頭、斜線和時間軸；展開時上面多一排標籤
+    fn sharp_strip(&self, s: &Strip, now: f64, measure: Measure) -> Vec<Sheet> {
         /// 標籤的大小
         const U: f32 = 1.15;
-        let there = self.there.get(now);
+        let there = self.sharp(now);
         if there <= 0.0 {
             return Vec::new();
         }
-        let hot = accent(s.state.color);
+        let hot = accent(s.state.color, SIGNAL);
         let f = &s.frame;
         let seen = there * s.solid.min(1.0);
         let (mut edges, mut head, mut time) = (Vec::new(), Vec::new(), Vec::new());
@@ -562,7 +606,7 @@ impl Tactical {
     }
 }
 
-fn part(at: f64, whole: f64) -> f32 {
+pub(super) fn part(at: f64, whole: f64) -> f32 {
     if whole > 0.0 {
         (at / whole).clamp(0.0, 1.0) as f32
     } else {
@@ -570,7 +614,7 @@ fn part(at: f64, whole: f64) -> f32 {
     }
 }
 
-fn sheet(marks: Vec<Mark>, on: Anchor, span: Rect) -> Sheet {
+pub(super) fn sheet(marks: Vec<Mark>, on: Anchor, span: Rect) -> Sheet {
     Sheet {
         marks,
         on,
@@ -710,4 +754,9 @@ pub struct Strip<'a> {
     /// 展開了多少
     pub open: f32,
     pub state: &'a State,
+    /// 以下只有戰術玻璃用到：圓角、文字和音量條的左緣、按鈕的上緣
+    pub radius: f32,
+    pub text: f32,
+    pub bars: f32,
+    pub foot: f32,
 }

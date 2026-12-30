@@ -8,7 +8,7 @@ use crate::{
         label_style, Bar, Button, Label, Painter, Picture, Place, Rect, Sheet, Text, GROUND, WHITE,
     },
     surface::Surface,
-    tactical::{self, stripes, word, SIGNAL},
+    tactical::{self, pill, stripes, word, Skin, GOLD, SIGNAL},
     text::{Rasterizer, Style},
     tween::Tween,
     Gpu,
@@ -272,6 +272,20 @@ pub(crate) fn from_middle(size: (u32, u32), scale: f32, zoom: f32) -> Place {
     }
 }
 
+/// 戰術玻璃的底：上緣只有一小條黃色和名稱
+fn label(page: &Page, m: &Moment) -> Sheet {
+    let (w, h) = page.size;
+    Sheet {
+        clip: Rect::new(0.0, 0.0, w, h),
+        opacity: m.card,
+        marks: vec![
+            pill(Rect::new(PAD, 13.5, 16.0, 3.0), 1.5, GOLD, 1.0),
+            word("LYRISLE".into(), 8.5, (PAD + 22.0, 10.0), WHITE, 0.6),
+        ],
+        ..Default::default()
+    }
+}
+
 /// 戰術介面的底：上緣的名稱和斜紋，下載時後面有大大的百分比
 fn plate(view: &View, page: &Page, m: &Moment) -> Sheet {
     let (w, h) = page.size;
@@ -296,7 +310,8 @@ fn plate(view: &View, page: &Page, m: &Moment) -> Sheet {
 
 fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
     let s = m.scale;
-    let sharp = tactical::on();
+    let look = tactical::skin();
+    let (sharp, soft) = (look == Skin::Tactical, look == Skin::Soft);
     let base = Paint {
         color: [1.0; 3],
         opacity: m.card * m.page,
@@ -313,7 +328,7 @@ fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
         style: page.title.0.clone(),
         at: at(page.title.1),
         paint: Paint {
-            glass: m.glass,
+            glass: m.glass && look == Skin::Glass,
             progress: m.progress * (letters + 1.0),
             dim: 1.0,
             stroke: 0.03,
@@ -349,24 +364,32 @@ fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
     Picture {
         size: m.size,
         scale: s,
-        color: if sharp { SIGNAL } else { WHITE },
+        color: match look {
+            Skin::Tactical => SIGNAL,
+            Skin::Soft => GOLD,
+            Skin::Glass => WHITE,
+        },
         ground: if sharp { tactical::GROUND } else { GROUND },
         panel: if sharp { 0.97 } else { 0.95 },
-        slab: !sharp,
-        radius: if sharp { 0.0 } else { 14.0 },
+        slab: look == Skin::Glass,
+        frost: soft as u8 as f32,
+        veil: tactical::VEIL,
+        soft: soft as u8 as f32,
+        radius: tactical::radius(),
         opacity: m.card,
         // 出現和離開時稍微縮放，不是只有淡入淡出
         place: from_middle(m.size, s, 0.94 + 0.06 * m.card),
         frame: None,
-        decor: match sharp {
-            true => vec![plate(view, page, m)],
-            false => Vec::new(),
+        decor: match look {
+            Skin::Tactical => vec![plate(view, page, m)],
+            Skin::Soft => vec![label(page, m)],
+            Skin::Glass => Vec::new(),
         },
         sharp,
         backdrop: 0.0,
         refract: false,
         cut: 0.0,
-        corners: (if sharp { 0.0 } else { 0.7 }, 5.0),
+        corners: (if look == Skin::Glass { 0.7 } else { 0.0 }, 5.0),
         art: None,
         past: 0.0,
         sheets: Vec::new(),
@@ -644,7 +667,7 @@ mod tests {
                 let v = |f: f32| ((((x * f + y * 0.02).sin()) * 0.5 + 0.5) * 150.0 + 60.0) as u8;
                 [v(0.02), v(0.03), v(0.05)]
             });
-            if glass {
+            if glass || tactical::skin() == Skin::Soft {
                 bench.look(&photo, size);
             }
             let moment = Moment {
@@ -658,7 +681,11 @@ mod tests {
                 glass,
             };
             let picture = compose(view, &page, &moment);
-            let style = if tactical::on() { "" } else { "glass-" };
+            let style = match tactical::skin() {
+                Skin::Tactical => "",
+                Skin::Soft => "soft-",
+                Skin::Glass => "glass-",
+            };
             save(
                 &format!("card-{style}{name}-{scale}"),
                 size,
@@ -670,7 +697,7 @@ mod tests {
     #[test]
     fn previews() {
         let bench = &mut Bench::new();
-        for style in ["tactical", "glass"] {
+        for style in ["tactical", "soft", "glass"] {
             tactical::set(style);
             previews_of_one_style(bench);
         }
@@ -705,12 +732,18 @@ mod tests {
                 ],
             )
         };
-        shot(bench, "setup", &ready, 1.0, !tactical::on());
+        shot(bench, "setup", &ready, 1.0, tactical::skin() == Skin::Glass);
         let busy = View {
             progress: Some(0.5),
             ..hero("正在安裝…", Vec::new())
         };
-        shot(bench, "setup-busy", &busy, 0.5, !tactical::on());
+        shot(
+            bench,
+            "setup-busy",
+            &busy,
+            0.5,
+            tactical::skin() == Skin::Glass,
+        );
     }
 
     #[test]

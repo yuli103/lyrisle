@@ -393,6 +393,7 @@ pub fn blend(
         line.paint.stroke = mix(x.paint.stroke, y.paint.stroke);
         line.paint.shadow = mix(x.paint.shadow, y.paint.shadow);
         line.paint.ground = std::array::from_fn(|i| mix(x.paint.ground[i], y.paint.ground[i]));
+        line.paint.blur = mix(x.paint.blur, y.paint.blur);
         line.paint.panel = mix(x.paint.panel, y.paint.panel);
         line.paint.glass = x.paint.glass;
         // 歌詞邊緣的淡出範圍也一起走
@@ -411,6 +412,7 @@ pub fn blend(
             ..*place
         };
         Art {
+            round: art.round,
             rect: place.rect(&art.rect),
             opacity: art.opacity * own,
         }
@@ -426,6 +428,7 @@ pub fn blend(
                 own.rect(r)
             };
             Some(Art {
+                round: mix(x.round, y.round),
                 rect: shift(a, &x.rect).mix(&shift(b, &y.rect), k),
                 opacity: mix(x.opacity, y.opacity),
             })
@@ -490,10 +493,12 @@ pub fn blend(
         (b, 1, &place_b, enter, k * 3.0 - 2.0),
     ] {
         let sheets = &shot.picture.decor;
-        for sheet in sheets
-            .iter()
-            .filter(|s| shared.iter().all(|o| o.on != s.on))
-        {
+        // 接起來的是每種的第一疊，其他的照樣自己走
+        let first = |s: &Sheet| sheets.iter().find(|o| o.on == s.on);
+        let taken = |s: &Sheet| {
+            shared.iter().any(|o| o.on == s.on) && first(s).is_some_and(|o| std::ptr::eq(o, s))
+        };
+        for sheet in sheets.iter().filter(|s| !taken(s)) {
             let mut sheet = sheet.clone();
             let place = place_of(sheet.on, shot, side).unwrap_or(*follow);
             // 兩邊都有的標籤和時間軸從舊的範圍走到新的，不會變成兩排
@@ -585,6 +590,10 @@ pub fn blend(
         past: to.past,
         decor,
         sharp: to.sharp,
+        soft: mix(from.soft, to.soft),
+        // 後面的畫面只有一開始有，慢慢變成一般的底色
+        frost: from.frost * (1.0 - plain),
+        veil: from.veil,
         texts,
         bar,
         corners: (from.corners.0 * from.opacity * controls, from.corners.1),

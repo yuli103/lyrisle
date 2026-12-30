@@ -17,6 +17,8 @@ pub struct View {
     pub side: bool,
     /// 小視窗的上下緣留給戰術介面的標籤和時間軸
     pub strips: bool,
+    /// 戰術玻璃：圓角更大
+    pub soft: bool,
 }
 
 /// 工具列上的按鈕，依出現的順序
@@ -300,6 +302,9 @@ impl View {
     pub fn radius(&self) -> f32 {
         if self.full {
             0.0
+        } else if self.soft {
+            // 很矮的視窗不能圓到吃掉內容
+            (self.w.min(self.h) * 0.2).clamp(12.0, 26.0)
         } else if self.vertical {
             4.0
         } else {
@@ -832,6 +837,7 @@ mod tests {
                     side,
                     island: false,
                     strips: true,
+                    soft: false,
                 };
                 let stage = view.stage();
                 assert!(stage.x >= 0.0 && stage.x + stage.w <= w && stage.h <= h);

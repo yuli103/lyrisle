@@ -9,7 +9,7 @@ use crate::{
     painter::{Mark, Painter, Picture, Place, Rect, Sheet, GROUND, INK, WHITE},
     say,
     surface::Surface,
-    tactical::{self, block, slant, stripes, SIGNAL},
+    tactical::{self, block, pill, slant, stripes, Skin, GOLD, SIGNAL},
     text::{Rasterizer, Style},
     tween::Tween,
     Gpu,
@@ -195,8 +195,16 @@ struct Page {
     stops: Vec<Stop>,
     /// 內容總共多高
     high: f32,
-    /// 戰術介面的樣子，不是液態玻璃
-    sharp: bool,
+    look: Skin,
+}
+
+/// 選到的東西用什麼顏色標
+fn accent(look: Skin) -> [f32; 3] {
+    match look {
+        Skin::Tactical => SIGNAL,
+        Skin::Soft => GOLD,
+        Skin::Glass => WHITE,
+    }
 }
 
 pub(crate) fn plain(size: f32) -> Style {
@@ -294,13 +302,20 @@ fn morph(from: &[Mark], to: &[Mark], k: f32) -> Vec<Mark> {
 }
 
 fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
-    let sharp = tactical::on();
+    let look = tactical::skin();
+    let (sharp, soft) = (look == Skin::Tactical, look == Skin::Soft);
+    let hot = accent(look);
     let mut page = Page {
-        sharp,
+        look,
         ..Default::default()
     };
     // 戰術介面全部是直角
-    let round = |r: f32| if sharp { 0.0 } else { r };
+    // 戰術玻璃比液態玻璃更圓，選項是膠囊
+    let round = |r: f32| match look {
+        Skin::Tactical => 0.0,
+        Skin::Soft => r.max(HIGH / 2.0),
+        Skin::Glass => r,
+    };
     // 選到的東西旁邊的色條；沒選到也畫一個看不見的，換的時候才會慢慢亮起
     let mark = |to: &mut Vec<Mark>, rect: Rect, on: bool| {
         if sharp {
@@ -330,9 +345,9 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
 
     let title = Style {
         face: fonts::title(),
-        ..plain(if sharp { 22.0 } else { 24.0 })
+        ..plain(if look == Skin::Glass { 24.0 } else { 22.0 })
     };
-    let left = if sharp { 33.0 } else { 26.0 };
+    let left = if look == Skin::Glass { 26.0 } else { 33.0 };
     let rect = Rect::new(left, 10.0, 300.0, HEAD - 14.0);
     word(
         text,
@@ -365,16 +380,21 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
         let bar = Rect::new(rect.x, rect.y, 4.0, rect.h);
         page.frame.push(fill(bar, 0.0, SIGNAL, 1.0));
     } else {
-        page.frame.push(fill(rect, 8.0, WHITE, 0.12));
+        page.frame.push(fill(rect, round(8.0), WHITE, 0.12));
         let bar = Rect::new(rect.x, rect.y + 9.0, 3.0, rect.h - 18.0);
-        page.frame.push(fill(bar, 1.5, WHITE, 1.0));
+        let bar = match soft {
+            true => Rect::new(bar.x + 7.0, bar.y, 3.0, bar.h),
+            false => bar,
+        };
+        page.frame.push(fill(bar, 1.5, hot, 1.0));
     }
     for (i, t) in view.tabs.iter().enumerate() {
         let rect = tab_at(i);
         let on = i == tab;
         let front = if on && sharp { INK } else { WHITE };
         let mut place = Rect::new(rect.x + 14.0, rect.y, rect.w, rect.h);
-        if sharp {
+        if sharp || soft {
+            place.x += if soft { 4.0 } else { 0.0 };
             let number = format!("{:02}", i + 1);
             let look = (front, if on { 0.7 } else { 0.4 });
             let style = tactical::style(10.0);
@@ -482,7 +502,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                         to.push(Mark::Fill {
                             rect: ring.zoom(if choice.on { 1.0 } else { 0.7 }),
                             radius: round(radius - 1.0),
-                            color: if sharp { SIGNAL } else { WHITE },
+                            color: hot,
                             alpha: choice.on as u8 as f32,
                             line: 2.0,
                         });
@@ -506,8 +526,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
             Control::Switch { on, .. } => {
                 let rect = Rect::new(CONTROL, y + 3.0, 44.0, 24.0);
                 let (back, knob, x) = match on {
-                    true if sharp => ((SIGNAL, 1.0), INK, rect.x + 23.0),
-                    true => ((WHITE, 1.0), INK, rect.x + 23.0),
+                    true => ((hot, 1.0), INK, rect.x + 23.0),
                     false => ((WHITE, 0.2), WHITE, rect.x + 3.0),
                 };
                 to.push(fill(rect, round(12.0), back.0, back.1));
@@ -534,7 +553,7 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                 if track.is_empty() {
                     to.push(fill(line, 2.0, WHITE, 0.2));
                     let sung = Rect::new(line.x, line.y, knob - rect.x + KNOB / 2.0, 4.0);
-                    to.push(fill(sung, 2.0, if sharp { SIGNAL } else { WHITE }, 1.0));
+                    to.push(fill(sung, 2.0, hot, 1.0));
                 }
                 let w = line.w / track.len().max(1) as f32;
                 for (k, sample) in track.iter().enumerate() {
@@ -968,6 +987,16 @@ impl Desk {
         Some((rect.x + INSET + field.caret, rect.y + 5.0))
     }
 
+    /// 戰術玻璃：標題左邊的黃色短條和頁碼
+    fn label(&self) -> Vec<Mark> {
+        let (at, of) = (self.tab + 1, self.view.tabs.len());
+        let page = format!("{at:02} / {of:02}");
+        vec![
+            pill(Rect::new(22.0, 25.0, 4.0, 20.0), 2.0, GOLD, 1.0),
+            tactical::word(page, 10.0, (WIDTH - 98.0, 26.0), WHITE, 0.6),
+        ]
+    }
+
     /// 戰術介面的底：標題下的線、頁碼和左下角的大編號
     fn plate(&self, now: f64) -> Vec<Mark> {
         let mut marks = tactical::plate(WIDTH, self.high);
@@ -1007,6 +1036,8 @@ impl Desk {
         card: f32,
         now: f64,
     ) -> Picture {
+        let look = self.page.look;
+        let sharp = look == Skin::Tactical;
         let body = self.body();
         let shift = self.scroll.get(now);
         let [mut frame, mut marks] = self.shown(now);
@@ -1081,8 +1112,8 @@ impl Desk {
             };
             to.push(Mark::Fill {
                 rect: Rect::new(x - 2.0, y - 2.0, w + 4.0, h + 4.0),
-                radius: if self.page.sharp { 0.0 } else { radius + 2.0 },
-                color: if self.page.sharp { SIGNAL } else { WHITE },
+                radius: if sharp { 0.0 } else { radius + 2.0 },
+                color: accent(look),
                 alpha,
                 line: 1.5,
             });
@@ -1091,19 +1122,15 @@ impl Desk {
             let h = body.h * body.h / self.page.high;
             let y = body.y + shift / self.page.high * body.h;
             let thumb = Rect::new(WIDTH - 10.0, y, 4.0, h);
-            marks.push(fill(
-                thumb,
-                if self.page.sharp { 0.0 } else { 2.0 },
-                WHITE,
-                0.25,
-            ));
+            marks.push(fill(thumb, if sharp { 0.0 } else { 2.0 }, WHITE, 0.25));
         }
-        let sharp = self.page.sharp;
-        if sharp {
-            let mut back = self.plate(now);
-            back.append(&mut frame);
-            frame = back;
-        }
+        let mut back = match look {
+            Skin::Tactical => self.plate(now),
+            Skin::Soft => self.label(),
+            Skin::Glass => Vec::new(),
+        };
+        back.append(&mut frame);
+        frame = back;
         let sheet = |clip, marks| Sheet {
             clip,
             opacity: 1.0,
@@ -1114,11 +1141,13 @@ impl Desk {
             size,
             scale,
             color: WHITE,
-            slab: !sharp,
+            slab: look == Skin::Glass,
+            frost: (look == Skin::Soft) as u8 as f32,
+            veil: tactical::VEIL,
             sharp,
             ground: if sharp { tactical::GROUND } else { GROUND },
             panel: 0.98,
-            radius: if sharp { 0.0 } else { 14.0 },
+            radius: tactical::radius(),
             opacity: card,
             place: from_middle(size, scale, 0.94 + 0.06 * card),
             sheets: vec![
@@ -1398,7 +1427,7 @@ impl Content for State {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         // 樣子也可能在設定裡換了
-        if next != self.desk.view || tactical::on() != self.desk.page.sharp {
+        if next != self.desk.view || tactical::skin() != self.desk.page.look {
             self.desk.set(next, &self.painter.text, now)?;
         }
         let scale = unsafe { GetDpiForWindow(self.hwnd) as f32 / 96.0 };

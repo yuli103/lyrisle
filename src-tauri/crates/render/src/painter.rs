@@ -110,6 +110,11 @@ pub struct Picture {
     pub backdrop: f32,
     /// 底色換成玻璃面板，透出後面的桌面
     pub slab: bool,
+    /// 戰術玻璃：底色有多少換成後面畫面模糊成的玻璃，以及玻璃上蓋的底色多深
+    pub frost: f32,
+    pub veil: f32,
+    /// 戰術玻璃有多少：按鈕變成膠囊，背景亮一點
+    pub soft: f32,
     /// 玻璃折射的是自己畫的背景，不是後面的桌面
     pub refract: bool,
     pub radius: f32,
@@ -134,6 +139,15 @@ pub struct Picture {
     pub bar: Option<Bar>,
     /// 設定視窗的內容
     pub sheets: Vec<Sheet>,
+}
+
+impl Picture {
+    /// 底色的範圍和圓角
+    fn whole(&self) -> (Rect, f32) {
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let all = Rect::new(0.0, 0.0, w / self.scale, h / self.scale);
+        self.frame.unwrap_or((all, self.radius))
+    }
 }
 
 /// 一疊色塊和字，依序畫，超出範圍的裁掉
@@ -219,6 +233,8 @@ pub struct Art {
     pub rect: Rect,
     /// 要自己先乘好整個畫面的
     pub opacity: f32,
+    /// 圓角是邊長的幾倍
+    pub round: f32,
 }
 
 /// 一句歌詞或提示；單位是實際像素
@@ -535,7 +551,30 @@ impl Painter {
             let (round, bevel) = (p.radius * self.base.zoom, 13.0 * self.base.zoom);
             self.glass.slab(rect, round, bevel, &paint)
         };
-        self.session(|s| s.within(p, |s| s.back(p, !slab)))?;
+        let frosted = p.frost > 0.0 && self.glass.ready();
+        if frosted {
+            // 玻璃還沒完全出現時，下面是一般的底色
+            let (whole, round) = p.whole();
+            let plain = p.panel * p.opacity * (1.0 - p.frost);
+            self.session(|s| {
+                s.fill(&whole, round, p.ground, plain);
+                Ok(())
+            })?;
+            self.glass.begin(view, p.size);
+            let r = self.base.rect(&whole);
+            let paint = Paint {
+                // 鎖定後的底色可以調淡，玻璃跟著淡
+                opacity: p.opacity * p.frost * (p.panel / 0.78).min(1.0),
+                ground: p.ground,
+                panel: p.veil,
+                dim: 1.0,
+                ..Default::default()
+            };
+            let zoom = self.base.zoom;
+            self.glass
+                .slab([r.x, r.y, r.w, r.h], round * zoom, 11.0 * zoom, &paint);
+        }
+        self.session(|s| s.within(p, |s| s.back(p, !slab && !frosted)))?;
         let behind = p.refract.then(|| Back {
             size: p.size,
             scale: p.scale,
@@ -701,13 +740,7 @@ impl Painter {
     }
 
     fn back(&mut self, p: &Picture, solid: bool) -> Result<()> {
-        let whole = Rect::new(
-            0.0,
-            0.0,
-            p.size.0 as f32 / p.scale,
-            p.size.1 as f32 / p.scale,
-        );
-        let (whole, radius) = p.frame.unwrap_or((whole, p.radius));
+        let (whole, radius) = p.whole();
         if solid && p.panel > 0.0 {
             self.fill(&whole, radius, p.ground, p.panel * p.opacity);
         }
@@ -740,7 +773,12 @@ impl Painter {
         }
         if dark {
             // 壓暗，白色的封面上也要看得清楚字
-            self.fill(&whole, radius, p.ground, 0.72 * p.backdrop * p.opacity);
+            self.fill(
+                &whole,
+                radius,
+                p.ground,
+                (0.72 - 0.12 * p.soft) * p.backdrop * p.opacity,
+            );
         }
         let (Some(art), Some(image)) = (&p.art, &self.art) else {
             return Ok(());
@@ -751,8 +789,10 @@ impl Painter {
         }
         let round = match p.sharp {
             true => 0.0,
-            false => (art.rect.w * 0.025).max(6.0),
+            false => (art.rect.w * art.round).max(6.0),
         };
+        // 很小的封面不用陰影，會跑到靈動島的外面
+        let shade = 0.07 * ((art.rect.w - 40.0) / 40.0).clamp(0.0, 1.0);
         for i in (1..=6).rev() {
             let grow = i as f32 * 2.0;
             let r = Rect::new(
@@ -761,7 +801,7 @@ impl Painter {
                 art.rect.w + grow * 2.0,
                 art.rect.h + grow * 2.0,
             );
-            self.fill(&r, round + grow, [0.0; 3], alpha * 0.07);
+            self.fill(&r, round + grow, [0.0; 3], alpha * shade);
         }
         let old = self.old.0.as_ref().filter(|_| p.past > 0.0);
         if let Some(old) = old {
@@ -926,8 +966,13 @@ impl Painter {
     }
 
     fn bar(&mut self, p: &Picture, bar: &Bar, alpha: f32) -> Result<()> {
+        let soft = p.soft > 0.5;
         if bar.fill > 0.0 && bar.round > 0.0 {
-            let round = if p.sharp { 0.0 } else { bar.round };
+            let round = match (p.sharp, soft) {
+                (true, _) => 0.0,
+                (_, true) => bar.rect.h / 2.0,
+                _ => bar.round,
+            };
             self.fill(&bar.rect, round, p.ground, bar.fill * alpha);
         } else if bar.fill > 0.0 {
             // 只有下方的角是圓的：往上多畫一點再裁掉
@@ -962,6 +1007,7 @@ impl Painter {
             false => 4.0,
         };
         for b in &bar.buttons {
+            let round = if soft { b.rect.h / 2.0 } else { round };
             // 移上去稍微放大，按下去往內縮
             let zoom = 1.0 + 0.06 * b.hover - 0.12 * b.down;
             let b = &Button {
@@ -1108,20 +1154,26 @@ impl Painter {
         );
         let Rect { x, y, w, h } = p.frame.map_or(whole, |f| f.0);
         let (left, top, right, bottom) = (x, y, x + w, y + h);
-        let radius = if p.radius > 6.0 { 9.0 } else { 0.0 };
+        // 圓角大的時候角框要順著它，才不會跑到外面
+        let radius = match p.radius {
+            r if r > 16.0 => r - 3.0,
+            r if r > 6.0 => 9.0,
+            _ => 0.0,
+        };
+        let long = (radius + 5.0).max(14.0);
         // 每一角都是「直線、圓角、直線」
         let corner = |x: f32, y: f32, dx: f32, dy: f32, width: f32, alpha: f32| -> Result<()> {
             unsafe {
                 let factory = self.canvas.GetFactory()?;
                 let path = factory.CreatePathGeometry()?;
                 let sink = path.Open()?;
-                sink.BeginFigure(Vector2::new(x, y + 14.0 * dy), D2D1_FIGURE_BEGIN_HOLLOW);
+                sink.BeginFigure(Vector2::new(x, y + long * dy), D2D1_FIGURE_BEGIN_HOLLOW);
                 sink.AddLine(Vector2::new(x, y + radius * dy));
                 sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT {
                     point1: Vector2::new(x, y),
                     point2: Vector2::new(x + radius * dx, y),
                 });
-                sink.AddLine(Vector2::new(x + 14.0 * dx, y));
+                sink.AddLine(Vector2::new(x + long * dx, y));
                 sink.EndFigure(D2D1_FIGURE_END_OPEN);
                 sink.Close()?;
                 self.brush.SetColor(&rgba(p.color, alpha));

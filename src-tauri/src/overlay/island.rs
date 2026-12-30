@@ -3,12 +3,13 @@
 use super::{
     geometry::{Toolbar, View, ROUND},
     scene::{message, ripple, song, Scene},
+    soft::{self, BARS},
     tactical::Strip,
 };
 use crate::render::{
     fonts::face,
     glass::Paint,
-    painter::{label_style, Picture, Rect, Text},
+    painter::{label_style, Art, Picture, Rect, Text},
     text::{Rasterizer, Style},
     tween::Tween,
 };
@@ -21,6 +22,9 @@ const WIDE: f32 = 24.0;
 /// 戰術介面展開時，上面那排標籤多高；斜切的角多大
 const HEAD: f32 = 17.0;
 const CUT: f32 = 9.0;
+/// 戰術玻璃的封面：平常是左邊的小圓，展開後變大
+const THUMB: f32 = 30.0;
+const COVER: f32 = 58.0;
 /// 滑鼠停多久才展開，只是經過時不要擋路；離開後多久收起
 const OPEN: f64 = 0.12;
 const CLOSE: f64 = 0.3;
@@ -52,6 +56,8 @@ pub struct Island {
     open: Tween,
     /// 按鈕出現的程度；邊框夠大了才開始
     buttons: Tween,
+    /// 戰術玻璃：左邊的封面出現了多少
+    art: Tween,
     /// 往上收了多少
     tuck: Tween,
     came: Tween,
@@ -74,6 +80,7 @@ impl Island {
             self.open,
             self.buttons,
             self.tuck,
+            self.art,
             self.came,
         ];
         tweens.iter().any(|t| t.moving(now))
@@ -94,8 +101,11 @@ impl Scene {
         text: &Rasterizer,
         size: (u32, u32),
         scale: f32,
+        glass: bool,
         now: f64,
     ) -> Picture {
+        let soft = self.settings.soft();
+        let pictured = soft && self.keeps_cover(now);
         self.arranged = None; // 離開後要重新排版
         self.scale = scale;
         let s = scale;
@@ -169,7 +179,11 @@ impl Scene {
             next,
             size: em,
             font: self.settings.face_name().into(),
-            room: (cw - 24.0 - WIDE * 2.0) * s,
+            room: match soft {
+                // 兩邊放封面和音量條
+                true => cw - 24.0 - COVER - BARS - 60.0,
+                false => cw - 24.0 - WIDE * 2.0,
+            } * s,
         };
         if key.font != self.island.key.font || key.words != self.island.key.words {
             self.face = face(&key.font, !empty && is_japanese(&self.lyrics.lines));
@@ -215,7 +229,19 @@ impl Scene {
         }
         let [a, b, c] = self.island.sizes.map(|(w, h)| (w / s, h / s));
         let mut bar = Toolbar::default();
-        let (mut w, mut h) = (a.0 + WIDE * 2.0, a.1 + HIGH * 2.0);
+        // 文字的兩邊各留多少；戰術玻璃的左邊是封面，右邊是音量條
+        let sides = |open: bool| match (soft, pictured, open) {
+            (false, ..) => (WIDE, WIDE),
+            (_, true, true) => (14.0 + COVER + 16.0, BARS + 34.0),
+            (_, true, false) => (6.0 + THUMB + 11.0, BARS + 27.0),
+            (_, false, _) => (22.0, BARS + 32.0),
+        };
+        let (left, right) = sides(open);
+        let high = match soft && pictured {
+            true => a.1.max(THUMB - 6.0),
+            false => a.1,
+        };
+        let (mut w, mut h) = (a.0 + left + right, high + HIGH * 2.0);
         let (gap_b, gap_c) = (
             if b.1 > 0.0 { 3.0 } else { 0.0 },
             if c.1 > 0.0 { 7.0 } else { 0.0 },
@@ -230,10 +256,15 @@ impl Scene {
                 ..Default::default()
             };
             bar = view.toolbar(&self.values(), &width);
-            let most = b.0.max(c.0) + WIDE * 2.0;
+            let most = b.0.max(c.0) + left + right;
             w = w.max(most).max(bar.rect.w + 12.0);
             h += gap_b + b.1 + gap_c + c.1 + bar.rect.h - 4.0;
-            if self.settings.tactical {
+            if soft {
+                let words = HEAD + a.1 + gap_b + b.1 + gap_c + c.1;
+                let least = if pictured { COVER } else { 0.0 };
+                w = w.max(420.0);
+                h = HIGH + 3.0 + words.max(least) + 8.0 + soft::FOOT + bar.rect.h + 2.0;
+            } else if self.settings.tactical {
                 h += HEAD;
             }
         }
@@ -248,6 +279,8 @@ impl Scene {
         h = h.min(ch - GAP);
         let notch = self.settings.island_shape == "notch";
         let round = match self.settings.island_shape.as_str() {
+            "pill" if soft => 30.0,
+            "round" if soft => 16.0,
             "pill" => 24.0,
             "round" => 12.0,
             _ => 18.0,
@@ -281,7 +314,9 @@ impl Scene {
             (island.w, island.h) = (Tween::at(w), Tween::at(h));
             (island.round, island.gap) = (Tween::at(round), Tween::at(gap));
             island.tuck = Tween::at(hidden as u8 as f32);
+            island.art = Tween::at(pictured as u8 as f32);
         }
+        island.art.go(pictured as u8 as f32, now, 0.4);
         island.set = true;
         let (full_w, full_h) = (w, h);
         let (w, h) = (island.w.get(now), island.h.get(now));
@@ -294,7 +329,7 @@ impl Scene {
         let rect = Rect::new((cw - w) / 2.0, island.gap.get(now) - up, w, h);
         island.rect = rect;
         // 戰術介面沒有圓角：膠囊變成斜切兩個角，圓角變成直角
-        let there = self.tactical.there(now);
+        let there = self.tactical.sharp(now);
         let radius = island.round.get(now).min(h / 2.0) * (1.0 - there);
         let cut = match self.settings.island_shape.as_str() {
             "pill" => CUT * there,
@@ -307,7 +342,29 @@ impl Scene {
         };
         let shown = island.open.get(now);
         // 目前這句讓開上面那排標籤
-        let head = HIGH + HEAD * shown * there;
+        let glassy = self.tactical.soft(now);
+        let settled = (rect.h - a.1) / 2.0;
+        let head = match soft {
+            // 收起時在正中間，展開時讓到標籤的下面
+            true => {
+                let open = HIGH + 3.0 + HEAD;
+                settled.min(open) + (open - settled.min(open)) * shown
+            }
+            false => HIGH + HEAD * shown * there,
+        };
+        // 平常文字在封面和音量條的中間，展開後靠左
+        let k = self.island.art.get(now);
+        let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
+        let (rest_l, rest_r) = sides(false);
+        let edge = mix(rest_l, sides(true).0, shown);
+        let line_up = |wide: f32| match soft {
+            true => {
+                let room = rect.w - rest_l - rest_r;
+                let middle = rect.x + rest_l + (room - wide) / 2.0;
+                mix(middle, rect.x + edge, shown)
+            }
+            false => (cw - wide) / 2.0,
+        };
 
         // ---------- 底色和字 ----------
         self.animate(now);
@@ -318,6 +375,7 @@ impl Scene {
             _ => 1.0,
         };
         self.panel.go(panel, now, 0.4);
+        self.frosted.go((glass && soft) as u8 as f32, now, 0.25);
         self.backdrop.go(covered as u8 as f32, now, 0.6);
         let bare = 1.0 - self.panel.get(now).min(1.0);
         let color = self.ink.map(|c| c.get(now));
@@ -360,7 +418,7 @@ impl Scene {
             text: key.words.clone(),
             style: main,
             at: (
-                (cw * s - mw * zoom) / 2.0,
+                line_up(mw * zoom / s) * s,
                 (rect.y + head) * s + mh * (1.0 - zoom) / 2.0 + (1.0 - came) * em * 0.8,
             ),
             paint: Paint {
@@ -389,7 +447,7 @@ impl Scene {
                     texts.push(Text {
                         text: words.clone(),
                         style,
-                        at: ((cw - w) / 2.0 * s, (y - (1.0 - k) * 12.0) * s),
+                        at: (line_up(w) * s, (y - (1.0 - k) * 12.0) * s),
                         paint: Paint {
                             opacity: alpha * k,
                             progress: words.chars().count() as f32 + 1.0,
@@ -429,6 +487,10 @@ impl Scene {
             frame: rect,
             cut,
             line: Rect::new(rect.x, rect.y + head - HIGH, rect.w, a.1 + HIGH * 2.0),
+            radius,
+            text: rect.x + edge,
+            bars: rect.x + rect.w - mix(14.0, 20.0, shown) - BARS,
+            foot: rect.y + rect.h - self.toolbar.rect.h - 2.0,
             solid: self.panel.get(now),
             open: shown,
             state: &state,
@@ -436,10 +498,29 @@ impl Scene {
         let decor = self.tactical.strip(&strip, now, &|words, style| {
             text.measure(words, style).unwrap_or_default()
         });
+        let art = (glassy * k > 0.0).then(|| {
+            let small = THUMB.min(rect.h - 6.0);
+            let side = mix(small, COVER, shown);
+            let near = 6.0f32.min((rect.h - small) / 2.0);
+            Art {
+                rect: Rect::new(
+                    rect.x + mix(near, 14.0, shown),
+                    rect.y + mix((rect.h - side) / 2.0, HIGH + 5.0, shown),
+                    side,
+                    side,
+                ),
+                opacity: glassy * k,
+                round: mix(0.5, 0.2, shown),
+            }
+        });
         Picture {
             size,
             scale,
             color,
+            art,
+            frost: self.frosted.get(now) * glassy,
+            veil: 0.62,
+            soft: glassy,
             ground,
             panel: self.panel.get(now),
             backdrop: self.backdrop.get(now),

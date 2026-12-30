@@ -4,6 +4,7 @@ mod geometry;
 mod island;
 mod morph;
 mod scene;
+mod soft;
 mod stage;
 mod tactical;
 #[cfg(test)]
@@ -804,7 +805,8 @@ impl Screen {
 
     /// 動畫畫在整個螢幕上，玻璃的字一開始還要折射後面，所以先拿整個螢幕的畫面
     fn look_wide(&mut self) -> windows::core::Result<()> {
-        let wanted = |p: &Picture| !p.refract && p.texts.iter().any(|t| t.paint.glass);
+        let wanted =
+            |p: &Picture| !p.refract && (p.frost > 0.0 || p.texts.iter().any(|t| t.paint.glass));
         let (Some((painter, _)), Some(capture)) = (&mut self.parts, &self.capture) else {
             return Ok(());
         };
@@ -1042,7 +1044,7 @@ impl Screen {
         scene.accent = painter.accent;
         let picture = scene.picture(&painter.text, size, scale, ready, now);
         // 沒有字的時候，後面怎麼變都不影響
-        changed &= !picture.texts.is_empty();
+        changed &= !picture.texts.is_empty() || picture.frost > 0.0;
         if !changed && self.last.as_ref() == Some(&picture) {
             return Ok(());
         }

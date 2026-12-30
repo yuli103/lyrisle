@@ -40,12 +40,14 @@ const MATERIALS: [(Words, &str); 2] = [
     (["一般", "Plain", "標準"], "plain"),
     (["折射玻璃", "Refractive glass", "屈折ガラス"], "glass"),
 ];
-const STYLES: [(Words, &str); 2] = [
+const STYLES: [(Words, &str); 3] = [
     (["戰術介面", "Tactical", "タクティカル"], "true"),
+    (["戰術玻璃", "Tactical glass", "タクティカルグラス"], "soft"),
     (["簡潔", "Plain", "シンプル"], "false"),
 ];
-const PANELS: [(Words, &str); 2] = [
+const PANELS: [(Words, &str); 3] = [
     (["戰術介面", "Tactical", "タクティカル"], "tactical"),
+    (["戰術玻璃", "Tactical glass", "タクティカルグラス"], "soft"),
     (["液態玻璃", "Liquid glass", "リキッドガラス"], "glass"),
 ];
 const LINES: [(Words, &str); 6] = [
@@ -210,7 +212,7 @@ pub fn choose(s: &mut Settings, hsl: &mut [f64; 3], key: &str, value: &str) -> b
         "lockedBackdrop" => s.locked_backdrop = number,
         "karaoke" => s.karaoke = value.into(),
         "material" => s.material = value.into(),
-        "tactical" => s.tactical = value == "true",
+        "tactical" => (s.tactical, s.soft) = (value != "false", value == "soft"),
         "panels" => s.panels = value.into(),
         "maxLines" => s.max_lines = number as usize,
         "motion" => s.motion = value.into(),
@@ -335,19 +337,19 @@ fn view(
     let mut looks = vec![
         item(
             tr(["歌詞畫面", "Lyrics style", "歌詞の見た目"]),
-            tr(["戰術介面用角框、編號和時間軸標出歌曲與正在唱的那句。", "Tactical marks the song and the current line with frames, numbers and a timeline.", "タクティカルは、枠、番号、タイムラインで曲と今の一行を示します。"]),
-            options("tactical", &STYLES, &s.tactical.to_string()),
+            tr(["戰術介面用角框、編號和時間軸標出歌曲與正在唱的那句。戰術玻璃用同樣的編號，換成圓角和半透明的玻璃；小視窗有底色時，截圖拍不到它。", "Tactical marks the song and the current line with frames, numbers and a timeline. Tactical glass keeps the numbers on rounded, see-through glass. A small window with a background then does not appear in screenshots.", "タクティカルは、枠、番号、タイムラインで曲と今の一行を示します。タクティカルグラスは同じ番号を、角の丸い半透明のガラスに載せます。背景のある小さなウィンドウはスクリーンショットに写りません。"]),
+            options("tactical", &STYLES, s.style()),
         ),
         item(
             tr(["視窗和選單", "Window style", "画面とメニュー"]),
-            tr(["設定、選單、找歌詞、更新和安裝的畫面。用液態玻璃時，截圖拍不到它們。", "Settings, menus, the lyrics finder, updates and the installer. With liquid glass, they do not appear in screenshots.", "設定、メニュー、歌詞検索、更新とインストールの画面です。リキッドガラスにすると、スクリーンショットに写りません。"]),
+            tr(["設定、選單、找歌詞、更新和安裝的畫面。用戰術玻璃或液態玻璃時，截圖拍不到它們。", "Settings, menus, the lyrics finder, updates and the installer. With either glass style, they do not appear in screenshots.", "設定、メニュー、歌詞検索、更新とインストールの画面です。ガラスのどちらかにすると、スクリーンショットに写りません。"]),
             options("panels", &PANELS, &s.panels),
         ),
         item(
             tr(["字體", "Font", "フォント"]),
             tr([
-                "預設跟著歌詞畫面：戰術介面用戰術字體；簡潔時日文歌用明朝，其他用黑體。",
-                "Default follows the lyrics style: Tactical has its own font. With Plain, Japanese songs use Serif and others use Sans.",
+                "預設跟著歌詞畫面：戰術介面和戰術玻璃用戰術字體；簡潔時日文歌用明朝，其他用黑體。",
+                "Default follows the lyrics style: the two tactical styles have their own font. With Plain, Japanese songs use Serif and others use Sans.",
                 "既定は歌詞の見た目に合わせます。タクティカルでは専用のフォント、シンプルでは日本語の曲は明朝、ほかはゴシックです。",
             ]),
             options("font", &FONTS, &s.font),
@@ -443,7 +445,7 @@ fn view(
             "",
             options(
                 "islandShape",
-                match s.tactical {
+                match s.tactical && !s.soft {
                     true => &CUT_SHAPES,
                     false => &ISLAND_SHAPES,
                 },
@@ -772,6 +774,17 @@ mod tests {
     }
 
     #[test]
+    fn the_three_styles_can_be_picked_and_shown() {
+        let (mut s, mut hsl) = (Settings::default(), [0.0; 3]);
+        for (_, value) in STYLES {
+            assert!(choose(&mut s, &mut hsl, "tactical", value));
+            assert_eq!(s.style(), value);
+            assert_eq!(s.soft(), value == "soft");
+        }
+        assert!(!s.tactical);
+    }
+
+    #[test]
     fn every_language_is_complete_and_its_labels_fit() {
         use crate::render::{lang, painter::label_style, panel::sample_picture, testing::*};
         let han = |t: &str| t.chars().any(|c| ('\u{3040}'..='\u{9fff}').contains(&c));
@@ -820,14 +833,16 @@ mod tests {
                 save(&name, picture.size, &bench.render(&photo, &picture));
             }
         }
-        tactical::set("glass");
-        s.panels = "glass".into();
-        for tab in 0..5 {
-            let picture = sample_picture(&bench.painter.text, sample(&s), tab, 1.0);
-            let photo = back(picture.size, desktop);
-            bench.look(&photo, picture.size);
-            let name = format!("settings-glass-{tab}");
-            save(&name, picture.size, &bench.render(&photo, &picture));
+        for style in ["soft", "glass"] {
+            tactical::set(style);
+            s.panels = style.into();
+            for tab in 0..5 {
+                let picture = sample_picture(&bench.painter.text, sample(&s), tab, 1.0);
+                let photo = back(picture.size, desktop);
+                bench.look(&photo, picture.size);
+                let name = format!("settings-{style}-{tab}");
+                save(&name, picture.size, &bench.render(&photo, &picture));
+            }
         }
         s.color = "cover".into();
         let picture = sample_picture(&bench.painter.text, sample(&s), 0, 1.0);

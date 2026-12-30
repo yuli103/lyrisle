@@ -41,6 +41,8 @@ struct Uniforms {
     shadow: f32,
     wave: [f32; 2],
     upright: f32,
+    blur: f32,
+    rest: [f32; 3],
 }
 
 /// 已經放進顯示卡的一句歌詞
@@ -74,6 +76,8 @@ pub struct Paint {
     pub dim: f32,
     pub stroke: f32,
     pub shadow: f32,
+    /// 整句有多模糊，以字級為單位；0 是清楚的
+    pub blur: f32,
 }
 
 impl Default for Paint {
@@ -92,6 +96,7 @@ impl Default for Paint {
             dim: 0.0,
             stroke: 0.06,
             shadow: 0.6,
+            blur: 0.0,
         }
     }
 }
@@ -386,6 +391,11 @@ impl Glass {
         }
     }
 
+    /// 手上有後面的畫面，畫得出玻璃
+    pub fn ready(&self) -> bool {
+        self.ground.is_some()
+    }
+
     /// 一塊玻璃面板，單位是實際像素；還沒擷取到畫面時不畫，回傳 false
     pub fn slab(&self, rect: [f32; 4], round: f32, bevel: f32, paint: &Paint) -> bool {
         let Some(ground) = &self.ground else {
@@ -402,6 +412,8 @@ impl Glass {
             margin: MARGIN as f32,
             reach: bevel,
             panel: [r, g, b, paint.panel],
+            // 0 把後面的畫面轉成灰階，1 保留原本的顏色
+            dim: paint.dim,
             ..Default::default()
         };
         unsafe {
@@ -445,6 +457,8 @@ impl Glass {
             shadow: paint.shadow,
             wave: paint.wave,
             upright: line.vertical as u8 as f32,
+            blur: paint.blur,
+            rest: [0.0; 3],
         };
         unsafe {
             let context = &self.gpu.context;

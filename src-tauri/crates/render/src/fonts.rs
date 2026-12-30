@@ -3,7 +3,7 @@
 
 use crate::{
     lang::{self, Lang},
-    tactical,
+    tactical::{self, Skin},
 };
 use std::{cell::RefCell, path::Path};
 use windows::{
@@ -44,7 +44,7 @@ pub const TECH: Face = Face {
 /// 工具列和一般文字
 pub fn plain() -> Face {
     match lang::now() {
-        now if tactical::on() => face("tactical", now == Lang::Ja),
+        now if tactical::skin() != Skin::Glass => face("tactical", now == Lang::Ja),
         Lang::Ja => PLAIN_JAPANESE,
         _ => PLAIN,
     }
@@ -52,7 +52,10 @@ pub fn plain() -> Face {
 
 /// 設定視窗和卡片的標題
 pub fn title() -> Face {
-    let name = if tactical::on() { "tactical" } else { "mincho" };
+    let name = match tactical::skin() {
+        Skin::Glass => "mincho",
+        _ => "tactical",
+    };
     face(name, lang::now() == Lang::Ja)
 }
 

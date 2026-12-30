@@ -16,45 +16,114 @@ pub const HAZARD: [f32; 3] = [1.0, 0.80, 0.05];
 /// 視窗和選單的底色
 pub(crate) const GROUND: [f32; 3] = [0.075, 0.082, 0.09];
 
+/// 戰術玻璃的強調色
+pub const GOLD: [f32; 3] = [1.0, 0.824, 0.122];
+
+/// 視窗和選單的樣子
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Skin {
+    #[default]
+    Tactical,
+    /// 戰術玻璃：玻璃和圓角，加上編號與一個黃色重點
+    Soft,
+    /// 液態玻璃
+    Glass,
+}
+
 #[cfg(not(any(test, feature = "testing")))]
 mod store {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use super::Skin;
+    use std::sync::atomic::{AtomicU8, Ordering};
 
-    static NOW: AtomicBool = AtomicBool::new(true);
+    static NOW: AtomicU8 = AtomicU8::new(Skin::Tactical as u8);
 
-    pub fn get() -> bool {
-        NOW.load(Ordering::Relaxed)
+    pub fn get() -> Skin {
+        match NOW.load(Ordering::Relaxed) {
+            n if n == Skin::Soft as u8 => Skin::Soft,
+            n if n == Skin::Glass as u8 => Skin::Glass,
+            _ => Skin::Tactical,
+        }
     }
 
-    pub fn put(on: bool) {
-        NOW.store(on, Ordering::Relaxed);
+    pub fn put(look: Skin) {
+        NOW.store(look as u8, Ordering::Relaxed);
     }
 }
 
 /// 測試同時在好幾個執行緒上跑，各記各的才不會互相影響
 #[cfg(any(test, feature = "testing"))]
 mod store {
+    use super::Skin;
     use std::cell::Cell;
 
-    thread_local!(static NOW: Cell<bool> = const { Cell::new(true) });
+    thread_local!(static NOW: Cell<Skin> = const { Cell::new(Skin::Tactical) });
 
-    pub fn get() -> bool {
+    pub fn get() -> Skin {
         NOW.get()
     }
 
-    pub fn put(on: bool) {
-        NOW.set(on);
+    pub fn put(look: Skin) {
+        NOW.set(look);
     }
 }
 
-/// 視窗和選單用戰術介面，還是液態玻璃
-pub fn on() -> bool {
+pub fn skin() -> Skin {
     store::get()
 }
 
-/// choice 是設定裡的 panels：glass 是液態玻璃，其他都是戰術介面
+/// choice 是設定裡的 panels：glass 是液態玻璃，soft 是戰術玻璃，其他都是戰術介面
 pub fn set(choice: &str) {
-    store::put(choice != "glass");
+    store::put(match choice {
+        "glass" => Skin::Glass,
+        "soft" => Skin::Soft,
+        _ => Skin::Tactical,
+    });
+}
+
+/// 戰術玻璃的視窗和選單蓋在玻璃上的底色；後面全白時，白字也要看得清楚
+pub(crate) const VEIL: f32 = 0.8;
+
+/// 視窗、選單和卡片的圓角
+pub(crate) fn radius() -> f32 {
+    match skin() {
+        Skin::Tactical => 0.0,
+        Skin::Soft => 20.0,
+        Skin::Glass => 14.0,
+    }
+}
+
+/// 圓角的色塊
+pub fn pill(r: Rect, radius: f32, color: [f32; 3], alpha: f32) -> Mark {
+    Mark::Fill {
+        rect: Rect::new(r.x, r.y, r.w.max(0.0), r.h.max(0.0)),
+        radius: radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0),
+        color,
+        alpha,
+        line: 0.0,
+    }
+}
+
+/// 順著圓角的四個角框：每一角是一小段直線、圓弧、一小段直線
+pub fn arcs(to: &mut Vec<Mark>, r: &Rect, radius: f32, leg: f32, thick: f32, alpha: f32) {
+    const STEPS: usize = 10;
+    for (x, dx) in [(r.x, 1.0), (r.x + r.w, -1.0)] {
+        for (y, dy) in [(r.y, 1.0), (r.y + r.h, -1.0)] {
+            // 離邊 inset 遠的那條線，從直的那一端走到橫的那一端
+            let edge = |inset: f32| {
+                let turn = radius - inset;
+                let curve = (0..=STEPS).map(move |i| {
+                    let a = std::f32::consts::FRAC_PI_2 * i as f32 / STEPS as f32;
+                    (radius - turn * a.cos(), radius - turn * a.sin())
+                });
+                let start = std::iter::once((inset, radius + leg));
+                start.chain(curve).chain([(radius + leg, inset)])
+            };
+            let inner: Vec<_> = edge(thick).collect();
+            let path = edge(0.0).chain(inner.into_iter().rev());
+            let points = path.map(|(px, py)| (x + px * dx, y + py * dy));
+            to.push(shape(points.collect(), WHITE, alpha));
+        }
+    }
 }
 
 pub fn block(x: f32, y: f32, w: f32, h: f32, color: [f32; 3], alpha: f32) -> Mark {

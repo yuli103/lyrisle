@@ -87,7 +87,9 @@ pub struct Settings {
     pub island_hide: String,
     /// 歌詞畫面用戰術介面：編號、角框、斜紋和時間軸
     pub tactical: bool,
-    /// 設定、選單、更新和安裝的畫面：tactical 或 glass（液態玻璃）；安裝程式也會讀
+    /// 戰術介面換成戰術玻璃：圓角、玻璃和一個黃色重點。舊版不認得這一項，會當成戰術介面
+    pub soft: bool,
+    /// 設定、選單、更新和安裝的畫面：tactical、soft（戰術玻璃）或 glass（液態玻璃）；安裝程式也會讀
     pub panels: String,
     /// 永遠在其他視窗的上面
     pub always_on_top: bool,
@@ -130,6 +132,7 @@ impl Default for Settings {
             island_shape: "pill".into(),
             island_hide: "idle".into(),
             tactical: true,
+            soft: false,
             panels: "tactical".into(),
             always_on_top: true,
             translation: true,
@@ -167,6 +170,20 @@ impl Settings {
         match self.font.as_str() {
             "auto" if self.tactical => "tactical",
             font => font,
+        }
+    }
+
+    /// 歌詞畫面是戰術玻璃
+    pub fn soft(&self) -> bool {
+        self.tactical && self.soft
+    }
+
+    /// 設定裡「歌詞畫面」選了哪一個
+    pub fn style(&self) -> &'static str {
+        match (self.tactical, self.soft) {
+            (false, _) => "false",
+            (_, true) => "soft",
+            _ => "true",
         }
     }
 
@@ -245,6 +262,16 @@ mod tests {
         assert_eq!(s.classic_window, None);
         // 更新後，原本的使用習慣不能變
         assert!(s.always_on_top && !s.window_cover && s.direction == "auto");
+    }
+
+    #[test]
+    fn older_choices_keep_their_look() {
+        let read = |text: &str| -> Settings { serde_json::from_str(text).unwrap() };
+        assert_eq!(read("{}").style(), "true");
+        assert_eq!(read(r#"{"tactical":true}"#).style(), "true");
+        assert_eq!(read(r#"{"tactical":false}"#).style(), "false");
+        let soft = read(r#"{"tactical":true,"soft":true}"#);
+        assert!(soft.soft() && soft.face_name() == "tactical");
     }
 
     #[test]

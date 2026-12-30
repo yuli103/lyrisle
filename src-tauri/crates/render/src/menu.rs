@@ -7,7 +7,7 @@ use crate::{
     painter::{Mark, Painter, Picture, Rect, Sheet, GROUND, WHITE},
     panel::{fill, plain},
     surface::Surface,
-    tactical::{self, block, stripes, SIGNAL},
+    tactical::{self, block, pill, stripes, Skin, GOLD, SIGNAL},
     text::{Rasterizer, Style},
     tween::Tween,
     Gpu,
@@ -167,7 +167,8 @@ fn compose(
     card: f32,
     now: f64,
 ) -> Picture {
-    let sharp = tactical::on();
+    let look = tactical::skin();
+    let (sharp, soft) = (look == Skin::Tactical, look == Skin::Soft);
     let mut marks = Vec::new();
     if sharp {
         let (w, h) = page.size;
@@ -185,10 +186,20 @@ fn compose(
         let band = Rect::new(w - PAD - 46.0, line - 2.0, 34.0, 5.0);
         stripes(&mut marks, band, WHITE, 0.55);
     }
+    if soft {
+        // 標題左邊的黃色短條
+        let bar = Rect::new(PAD + 2.0, PAD + (HEAD - PAD * 2.0) / 2.0 - 3.0, 3.0, 14.0);
+        marks.push(pill(bar, 1.5, GOLD, 1.0));
+    }
     if let Some(row) = page.rows.first() {
         let (y, alpha) = (light.y.get(now), light.alpha.get(now));
         let rect = Rect::new(row.x, y, row.w, row.h);
-        marks.push(fill(rect, if sharp { 0.0 } else { 9.0 }, WHITE, alpha));
+        let radius = match look {
+            Skin::Tactical => 0.0,
+            Skin::Soft => 12.0,
+            Skin::Glass => 9.0,
+        };
+        marks.push(fill(rect, radius, WHITE, alpha));
         if sharp {
             marks.push(block(row.x, y, 3.0, row.h, SIGNAL, (alpha * 6.0).min(1.0)));
         }
@@ -200,9 +211,11 @@ fn compose(
         color: WHITE,
         ground: if sharp { tactical::GROUND } else { GROUND },
         panel: 0.97,
-        slab: !sharp,
+        slab: look == Skin::Glass,
+        frost: soft as u8 as f32,
+        veil: tactical::VEIL,
         sharp,
-        radius: if sharp { 0.0 } else { 14.0 },
+        radius: tactical::radius(),
         opacity: card,
         place: from_middle(size, scale, 0.94 + 0.06 * card),
         sheets: vec![Sheet {

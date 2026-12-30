@@ -118,6 +118,8 @@ pub struct Scene {
     outdated: Option<f64>,
     /// 占滿螢幕時，封面做成的背景
     pub(super) backdrop: Tween,
+    /// 戰術玻璃後面的畫面準備好了，慢慢從一般的底色換過去
+    pub(super) frosted: Tween,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,7 +128,7 @@ pub(super) struct Arranged {
     scale: f32,
     font: String,
     /// 工具列的字跟著視窗的樣子換
-    sharp: bool,
+    look: crate::render::tactical::Skin,
     size: f32,
     lead: f64,
     most: usize,
@@ -234,6 +236,7 @@ impl Scene {
             pictured: Tween::default(),
             outdated: None,
             backdrop: Tween::default(),
+            frosted: Tween::default(),
             song_lead: 0.0,
             tracker: Tracker::default(),
             lyrics: Lyrics::default(),
@@ -345,9 +348,18 @@ impl Scene {
             && now - *self.outdated.get_or_insert(now) < COVER_WAIT
     }
 
-    /// 折射後面的桌面。占滿螢幕時看不到後面，改折射自己的背景；靈動島有自己的底色，也不用
+    /// 要不要後面的桌面：字是折射玻璃，或底色是戰術玻璃。占滿螢幕時看不到後面，
+    /// 改折射自己的背景；靈動島只有選半透明時才需要
     pub fn behind_glass(&self) -> bool {
-        self.settings.material == "glass" && self.settings.mode() == Mode::Window
+        let s = &self.settings;
+        match s.mode() {
+            Mode::Window => {
+                let ground = !s.locked || s.locked_backdrop > 0.0;
+                s.material == "glass" || s.soft() && ground
+            }
+            Mode::Island => s.soft() && s.island_style == "clear",
+            Mode::Full => false,
+        }
     }
 
     /// 找歌詞和前奏的時候顯示封面；旁邊已經有了就不用
@@ -475,6 +487,7 @@ impl Scene {
             self.glide,
             self.pictured,
             self.backdrop,
+            self.frosted,
             self.ink[0],
             self.ink[1],
             self.ink[2],
@@ -535,7 +548,7 @@ impl Scene {
                 _ => 0.0,
             },
             leading: if v { 1.5 } else { 1.28 },
-            center: !v,
+            center: !v && !self.settings.soft(),
             trim: false,
         }
     }
@@ -554,10 +567,11 @@ impl Scene {
                 side: s.cover_open() && self.tracker.track.is_some(),
                 // 沒有底色時只標出目前這句，不用讓位
                 strips: s.tactical && (!s.locked || s.locked_backdrop > 0.0),
+                soft: s.soft(),
             },
             scale,
             font: s.face_name().into(),
-            sharp: crate::render::tactical::on(),
+            look: crate::render::tactical::skin(),
             size: 0.0,
             lead: s.lead + self.song_lead,
             most: s.max_lines,
@@ -574,6 +588,7 @@ impl Scene {
             return;
         }
         let v = next.view.vertical;
+        let next_soft = next.view.soft;
         let mut jump = false;
         if fresh {
             let area = self.area(now);
@@ -662,7 +677,7 @@ impl Scene {
         let stage = self.view.stage();
         let plan = Plan {
             room: if v { stage.w } else { stage.h } * scale,
-            rest: if v { 0.72 } else { 1.0 },
+            rest: if v || next_soft { 0.72 } else { 1.0 },
             most: self.settings.max_lines,
             follow: self.settings.motion == "follow",
         };
@@ -816,10 +831,11 @@ impl Scene {
     ) -> Picture {
         let song = self.tracker.track.as_ref();
         let song = song.map_or(String::new(), |t| format!("{}|{}", t.title, t.artist));
-        self.tactical.step(self.settings.tactical, &song, now);
+        self.tactical
+            .step(self.settings.tactical, self.settings.soft(), &song, now);
         let island = self.settings.mode() == Mode::Island;
         let mut picture = match island {
-            true => self.island(text, size, scale, now),
+            true => self.island(text, size, scale, glass, now),
             false => self.window(text, size, scale, glass, &song, now),
         };
         self.settled = false;
@@ -861,7 +877,16 @@ impl Scene {
         let color = self.ink.map(|c| c.get(now));
         // 占滿螢幕時折射自己畫的背景，那裡已經有底色了
         let refract = self.view.full && self.settings.material == "glass";
-        let glass = glass || refract;
+        let soft = self.tactical.soft(now);
+        self.frosted
+            .go((glass && self.settings.soft()) as u8 as f32, now, 0.25);
+        let glass = glass && self.settings.material == "glass" || refract;
+        // 有底色時字不用描邊；沒有底色的小視窗還是要，才看得清楚
+        let calm = soft
+            * match self.view.full {
+                true => 1.0,
+                false => (self.panel.get(now) / 0.78).min(1.0),
+            };
         let ground = color_of(v);
         let opacity = self.quiet.get(now);
         let greeted = self.greeted.get(now);
@@ -870,8 +895,8 @@ impl Scene {
             color,
             ground,
             panel: self.panel.get(now),
-            stroke: if v { 0.0425 } else { 0.06 },
-            shadow: if v { 0.85 } else { 0.6 },
+            stroke: if v { 0.0425 } else { 0.06 } * (1.0 - 0.7 * calm),
+            shadow: if v { 0.85 } else { 0.6 } * (1.0 - 0.45 * calm),
             ..Default::default()
         };
 
@@ -998,16 +1023,19 @@ impl Scene {
             panel: self.panel.get(now),
             backdrop: self.backdrop.get(now),
             refract,
-            radius: match self.settings.tactical {
-                true => 0.0,
-                false => self.view.radius(),
+            radius: match self.settings.style() {
+                "true" => 0.0,
+                _ => self.view.radius(),
             },
+            frost: self.frosted.get(now) * soft,
+            veil: 0.62,
+            soft,
             // 占滿螢幕時背景一直都在，只有歌詞淡出
             opacity: if self.view.full { 1.0 } else { opacity },
             corners: (self.corners.get(now) * arriving, self.inset.get(now)),
             art,
             past: self.turned.get(now),
-            sharp: self.settings.tactical,
+            sharp: self.settings.style() == "true",
             decor,
             texts,
             bar,
@@ -1067,12 +1095,24 @@ impl Scene {
             },
             targets,
             state: &state,
+            radius: view.radius(),
+            round: self.round(),
+            covered: self.bar.get(now) * self.arriving.get(now),
         };
         // 占滿螢幕時底色一直都在，只有歌詞淡出
         let opacity = if view.full { 1.0 } else { opacity };
         self.tactical.sheet(&panel, opacity, now, &|words, style| {
             text.measure(words, style).unwrap_or_default()
         })
+    }
+
+    /// 封面的圓角是邊長的幾倍
+    fn round(&self) -> f32 {
+        match (self.settings.soft(), self.view.full) {
+            (false, _) => 0.025,
+            (_, true) => 0.06,
+            _ => 0.11,
+        }
     }
 
     /// 沿著捲動方向移動，正的是還沒到
@@ -1116,6 +1156,13 @@ impl Scene {
         };
         let t = self.sung_to(now);
         let karaoke = self.karaoke();
+        // 戰術玻璃靠左排，遠的句子模糊；小視窗的字小，模糊少一點
+        let soft = self.settings.soft();
+        let haze = match (soft, self.view.full) {
+            (false, _) => 0.0,
+            (_, true) => 0.022,
+            _ => 0.012,
+        };
         for i in 0..self.stage.rows.len() {
             let row = &self.stage.rows[i];
             let opacity = row.opacity.get(now);
@@ -1138,13 +1185,17 @@ impl Scene {
             let row = &mut self.stage.rows[i];
             row.size = Some(size);
             let k = row.scale.get(now);
+            let blur = row.blur.get(now) * haze;
             let middle = row.shift.get(now) + row.start + row.depth / 2.0;
             let at = if v {
                 // 由右往左排；縮小時頂端仍然對齊
                 (right - middle + (block / 2.0 - size.main.0) * k, top)
             } else {
                 (
-                    (left + right - size.main.0 * k) / 2.0,
+                    match soft {
+                        true => left,
+                        false => (left + right - size.main.0 * k) / 2.0,
+                    },
                     top + middle - block * k / 2.0,
                 )
             };
@@ -1173,7 +1224,10 @@ impl Scene {
                     (right - middle - block * k / 2.0, top)
                 } else {
                     (
-                        (left + right - size.note.0 * k) / 2.0,
+                        match soft {
+                            true => left,
+                            false => (left + right - size.note.0 * k) / 2.0,
+                        },
                         top + middle + (block / 2.0 - size.note.1) * k,
                     )
                 };
@@ -1185,6 +1239,7 @@ impl Scene {
                         opacity: base.opacity * opacity * 0.78,
                         progress: row.note.chars().count() as f32 + 1.0,
                         scale: k,
+                        blur,
                         ..base
                     },
                 });
@@ -1200,6 +1255,7 @@ impl Scene {
                     wave,
                     dim: if karaoke { focus } else { 0.0 },
                     scale: k,
+                    blur,
                     ..base
                 },
             });
@@ -1350,6 +1406,7 @@ impl Scene {
         Art {
             rect: Rect::new(x + trim, y + trim, plan.art * zoom, plan.art * zoom),
             opacity: opacity * picture,
+            round: self.round(),
         }
     }
 
@@ -1432,6 +1489,8 @@ impl Scene {
             // 滑鼠移上去才出現的工具列會蓋住時間軸，才需要自己的
             track: match self.view.bar_on_hover() && !self.view.full && !self.view.island {
                 true => 1.0,
+                // 戰術玻璃的時間軸在全螢幕時讓位給工具列
+                false if self.view.full => 1.0 - self.tactical.sharp(now),
                 false => 1.0 - self.tactical.there(now),
             },
             progress: (progress * length).round() / length,

@@ -256,7 +256,7 @@ mod tests {
         for (code, _, _) in lang::LANGS {
             lang::set(code);
             let view = menu(&Settings::default(), &status, &["island"], true, false);
-            for style in ["tactical", "glass"] {
+            for style in ["tactical", "soft", "glass"] {
                 tactical::set(style);
                 let picture = menu::sample_picture(&bench.painter.text, &view, 0, 1.25);
                 let photo = back(picture.size, |x, y| {
@@ -265,8 +265,8 @@ mod tests {
                 });
                 bench.look(&photo, picture.size);
                 let name = match style {
-                    "glass" => format!("menu-glass-{code}"),
-                    _ => format!("menu-{code}"),
+                    "tactical" => format!("menu-{code}"),
+                    _ => format!("menu-{style}-{code}"),
                 };
                 save(&name, picture.size, &bench.render(&photo, &picture));
             }

@@ -79,7 +79,7 @@ fn shot(bench: &mut Bench, scene: &mut Scene, name: &str, css: (u32, u32), scale
         let v = |f: f32, p: f32| (((x * f + y * 0.011 + p).sin() * 0.5 + 0.5) * 110.0 + 70.0) as u8;
         [v(0.006, 0.0), v(0.009, 2.0), v(0.004, 4.0)]
     });
-    let glass = scene.settings.material == "glass";
+    let glass = scene.settings.material == "glass" || scene.behind_glass();
     if glass {
         bench.look(&photo, size);
     }
@@ -1050,10 +1050,17 @@ fn previews_of_the_island() {
         ("cover", "cover", "notch", true, true),
         ("notch", "black", "notch", false, true),
         ("none", "none", "pill", false, true),
+        ("soft-rest", "black", "pill", false, true),
+        ("soft-open", "black", "pill", true, true),
+        ("soft-clear", "clear", "pill", true, true),
+        ("soft-clear-rest", "clear", "pill", false, true),
+        ("soft-notch", "cover", "notch", true, true),
+        ("soft-none", "none", "pill", false, true),
     ] {
         let s = island(|s| {
             (s.island_style, s.island_shape) = (style.into(), shape.into());
             (s.tactical, s.roman) = (tactical, true);
+            s.soft = name.starts_with("soft");
         });
         let mut s = scene(s, Status::Ok, noted());
         s.cover = Some(("示範曲".into(), "Demo".into()));
@@ -1114,6 +1121,124 @@ fn every_mode_wears_the_same_marks() {
     });
     assert!(last.decor.is_empty() && last.cut == 0.0 && !last.sharp);
     assert!(last.frame.unwrap().1 > 10.0 && last.bar.unwrap().track == 1.0);
+}
+
+#[test]
+fn the_soft_look_is_round_and_marks_the_same_things() {
+    let bench = &mut Bench::new();
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    let has = |p: &Picture, on: Anchor| p.decor.iter().any(|s| s.on == on);
+    for (mode, css, hover) in [
+        ("window", (900, 300), false),
+        ("full", (1920, 1080), false),
+        ("island", CANVAS, true),
+    ] {
+        let mut s = Settings {
+            soft: true,
+            fullscreen: mode == "full",
+            island: mode == "island",
+            ..settings(Layout::Classic, false)
+        };
+        s.window_cover = true;
+        let mut s = scene(s, Status::Ok, noted());
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        if hover {
+            s.point(Some((390.0, 20.0)), START + 6.0);
+        }
+        let mut last = Picture::default();
+        walk(bench, &mut s, css, (6.0, 9.0), |_, p, _| last = p.clone());
+        for on in [Anchor::Head, Anchor::Time, Anchor::Foot, Anchor::Line] {
+            assert!(has(&last, on), "{mode} 少了 {on:?}");
+        }
+        assert!(!last.sharp && last.cut == 0.0 && last.soft == 1.0, "{mode}");
+        let art = last.art.expect("要有封面");
+        assert!(art.round > 0.05 && art.opacity == 1.0, "{mode}");
+        // 換成戰術介面後回到直角，兩種線條不會留在一起
+        let marks = last.decor.len();
+        s.settings.soft = false;
+        walk(bench, &mut s, css, (9.0, 10.5), |_, p, _| last = p.clone());
+        assert!(last.sharp && last.soft == 0.0 && marks > 0, "{mode}");
+        let lines = last.decor.iter().filter(|d| d.on == Anchor::Line);
+        assert_eq!(lines.count(), 1, "{mode}");
+    }
+}
+
+#[test]
+fn soft_glass_shows_the_desktop_only_where_it_can() {
+    let ask = |change: &dyn Fn(&mut Settings)| {
+        let mut s = Settings {
+            soft: true,
+            ..settings(Layout::Classic, false)
+        };
+        change(&mut s);
+        Scene::new(s).behind_glass()
+    };
+    assert!(ask(&|_| {}));
+    // 沒有底色、占滿螢幕和黑色的靈動島都不用擷取後面
+    assert!(!ask(&|s| (s.locked, s.locked_backdrop) = (true, 0.0)));
+    assert!(ask(&|s| (s.locked, s.locked_backdrop) = (true, 0.4)));
+    assert!(!ask(&|s| s.fullscreen = true));
+    assert!(!ask(&|s| s.island = true));
+    assert!(ask(&|s| (s.island, s.island_style) = (true, "clear".into())));
+    assert!(!ask(&|s| s.tactical = false));
+}
+
+#[test]
+fn soft_glass_changes_modes_without_losing_the_line() {
+    let bench = &mut Bench::new();
+    let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
+    bench.painter.set_art(&cover);
+    let screen = (1920, 1080);
+    let photo = back(screen, |_, _| [70, 80, 90]);
+    let look = |mode: &str| {
+        let s = Settings {
+            soft: true,
+            window_cover: true,
+            fullscreen: mode == "full",
+            island: mode == "island",
+            ..settings(Layout::Classic, true)
+        };
+        let (size, at) = match mode {
+            "island" => (CANVAS, (570, 0)),
+            "full" => (screen, (0, 0)),
+            _ => ((900, 300), (510, 640)),
+        };
+        let s = Settings {
+            locked_backdrop: 0.78,
+            ..s
+        };
+        let mut s = scene(s, Status::Ok, noted());
+        s.cover = Some(("示範曲".into(), "Demo".into()));
+        let mut last = Picture::default();
+        walk(bench, &mut s, size, (7.0, 9.0), |_, p, _| last = p.clone());
+        (last, at, s.line())
+    };
+    let looks = ["window", "island", "full"].map(|m| (m, look(m)));
+    let mut stages = Vec::new();
+    for (from, to) in [(0, 1), (1, 2), (2, 0)] {
+        let ((a_name, (a, a_at, line)), (b_name, (b, b_at, _))) = (&looks[from], &looks[to]);
+        for i in 0..=20 {
+            let shot = |picture, at: &(i32, i32)| morph::Shot {
+                picture,
+                at: *at,
+                line,
+            };
+            let measure = |t: &Text| bench.painter.text.measure(&t.text, &t.style).unwrap();
+            let k = i as f32 / 20.0;
+            let p = morph::blend(&shot(a, a_at), &shot(b, b_at), screen, k, measure);
+            let sung = p.texts.iter().filter(|t| t.text == *line);
+            let most = sung.map(|t| t.paint.opacity).fold(0.0, f32::max);
+            assert!(most > 0.9, "{a_name} {b_name} {i}：{most}");
+            assert!(p.art.is_some_and(|a| a.opacity > 0.9), "{a_name} {b_name}");
+            if i % 5 == 0 && i < 20 {
+                stages.push((format!("soft-morph-{a_name}-{b_name}-{}", i / 5), p));
+            }
+        }
+    }
+    for (name, p) in stages {
+        save(&name, screen, &bench.render(&photo, &p));
+    }
 }
 
 /// 三種樣子在同一個螢幕上的位置和畫面
@@ -1586,6 +1711,15 @@ fn changing_the_size_grows_from_the_old_size() {
 
 #[test]
 fn previews_of_the_tactical_look() {
+    previews_of_a_look(false, "tactical");
+}
+
+#[test]
+fn previews_of_the_soft_look() {
+    previews_of_a_look(true, "soft");
+}
+
+fn previews_of_a_look(soft: bool, prefix: &str) {
     let bench = &mut Bench::new();
     let cover = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png")).unwrap();
     bench.painter.set_art(&cover);
@@ -1660,6 +1794,7 @@ fn previews_of_the_tactical_look() {
     ] {
         let s = Settings {
             tactical: true,
+            soft,
             fullscreen: full,
             side_cover: side,
             window_cover: side,
@@ -1686,7 +1821,7 @@ fn previews_of_the_tactical_look() {
             let now = START + t - 8.0 + i as f64 * 0.1;
             s.picture(&bench.painter.text, css, 1.0, false, now);
         }
-        shot(bench, &mut s, &format!("tactical-{name}"), css, 1.0, t);
+        shot(bench, &mut s, &format!("{prefix}-{name}"), css, 1.0, t);
     }
 }
 

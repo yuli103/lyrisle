@@ -19,6 +19,8 @@ cbuffer Line : register(b0) {
     float shadow;    // 一般樣式：陰影的濃度
     float2 wave;     // 水波：流到哪裡、起伏幾個字
     float upright;   // 直式，前緣是橫的
+    float blur;      // 一般樣式：整句有多模糊，以字級為單位
+    float3 rest;
 };
 Texture2D Field : register(t0);
 Texture2D<float> Order : register(t1);
@@ -60,7 +62,7 @@ float reached(Point p) {
 float4 plain(Point p) : SV_Target {
     float4 field = Field.Sample(Smooth, p.uv);
     float away = (field.a * 2 - 1) * reach; // 以字級為單位
-    float edge = saturate((stroke - away) * em + 0.5) * 0.78;
+    float edge = saturate((stroke - away) * em + 0.5) * 0.78 * saturate(1 - blur * 40);
     float soft = saturate(1 - away / reach);
     float back = 1 - (1 - edge) * (1 - soft * soft * shadow);
 
@@ -71,12 +73,13 @@ float4 plain(Point p) : SV_Target {
     // 水面後方帶一道亮光，跟著波浪走
     float crest = saturate(1 - abs(ahead - 0.24) / 0.22) * saturate(wave.y * 5);
     color = lerp(color, 1, crest * 0.6);
-    float cover = field.r;
+    // 模糊時邊緣往內外一起散開
+    float cover = blur > 0.001 ? smoothstep(blur, -blur, away) : field.r;
     float4 result = float4(color * cover + panel.rgb * back * (1 - cover), cover + back * (1 - cover));
     return result * tint.a * inside(p.at.xy);
 }
 
-// 整塊的玻璃面板：後面的畫面轉成灰階並模糊，邊緣像鏡片一樣把裡面的畫面往外拉。
+// 整塊的玻璃面板：後面的畫面模糊（dim 是 0 時轉成灰階），邊緣像鏡片一樣把裡面的畫面往外拉。
 // 這裡的 em 是圓角，reach 是斜邊的寬度，單位都是像素
 float4 slab(Point p) : SV_Target {
     float2 middle = rect.zw / 2;
@@ -89,11 +92,12 @@ float4 slab(Point p) : SV_Target {
 
     float2 at = p.at.xy + margin - facing * bevel * bevel * reach * 1.8;
     // 中間霧、邊緣清楚
-    float level = lerp(4, 1, bevel), spread = lerp(14, 1, bevel);
-    float seen = 0;
+    float level = lerp(4 + dim, 1, bevel), spread = lerp(14 + 16 * dim, 1, bevel);
+    float3 seen = 0;
     for (int i = 0; i < 8; i++) {
         float2 around = at + float2(cos(i * 0.785), sin(i * 0.785)) * spread;
-        seen += bright(Ground.SampleLevel(Smooth, clamp(around, valid.xy + 0.5, valid.zw - 0.5) / ground, level).rgb);
+        float3 one = (Ground.SampleLevel(Smooth, clamp(around, valid.xy + 0.5, valid.zw - 0.5) / ground, level).rgb);
+        seen += lerp(bright(one).xxx, one, dim);
     }
     float3 color = lerp(seen / 8, panel.rgb, panel.a * (1 - 0.3 * bevel * bevel));
 

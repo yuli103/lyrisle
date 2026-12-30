@@ -144,6 +144,8 @@ struct Overlay {
     shown: Option<Lyrics>,
     /// 畫面上是哪一種樣子，慢半拍跟上設定
     mode: Mode,
+    /// 換成靈動島或全螢幕之前貼齊分割的位置，回來時放回去
+    split: Option<Bounds>,
     /// 正在離開螢幕，動畫結束才真的隱藏
     hiding: bool,
     report: Report,
@@ -253,6 +255,7 @@ impl Overlay {
             words: Arc::new(async_runtime::Mutex::new(words)),
             shown: None,
             mode: Mode::Window,
+            split: None,
             hiding: false,
             report: Report::default(),
             choices_file,
@@ -425,7 +428,11 @@ impl Overlay {
         if mode == self.mode {
             return;
         }
+        if self.mode == Mode::Window {
+            self.split = self.window.snapped();
+        }
         self.mode = mode;
+        self.window.set_snappable(mode == Mode::Window);
         crate::drag::pause(mode != Mode::Window);
         // 靈動島一律橫式，直式的標點要換回來
         self.shown = None;
@@ -434,7 +441,16 @@ impl Overlay {
         let to = match mode {
             Mode::Full => here.map(|m| m.full),
             Mode::Island => here.map(|m| m.dock()),
-            Mode::Window => self.window.home(settings.layout, settings.bounds()),
+            Mode::Window => {
+                let split = self.split.take();
+                let normal = self.window.home(settings.layout, settings.bounds());
+                self.window.set_normal(normal);
+                let to = self.window.home(settings.layout, split.or(normal));
+                if split.is_some() && to == split {
+                    self.window.hold_at(to);
+                }
+                to
+            }
         };
         self.leap(to, now);
         if mode == Mode::Full {
@@ -579,7 +595,15 @@ impl Overlay {
             // 模式也在這時變了的話，下一次再處理
             let to = match next.mode() {
                 mode if mode != self.mode => None,
-                Mode::Window => self.window.home(wanted, next.bounds()),
+                Mode::Window => {
+                    let normal = self.window.home(wanted, next.bounds());
+                    // 和其他視窗分割畫面時，換歌要留在原地
+                    let split = self.window.snapped();
+                    if split.is_some() {
+                        self.window.set_normal(normal);
+                    }
+                    split.or(normal)
+                }
                 Mode::Full => self.window.bounds(),
                 Mode::Island => None,
             };
@@ -721,6 +745,10 @@ impl Overlay {
                 .map(|b| (px(&b.1), b.0.tip(&self.scene.settings)))
                 .collect(),
             grip: px(&self.scene.view().grip()),
+            edge: match self.mode {
+                Mode::Window => 6.0 * scale,
+                _ => 0.0,
+            },
             layout: self.scene.settings.layout,
             full: self.scene.settings.fullscreen,
             idle: self.scene.idle(now),

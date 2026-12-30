@@ -7,6 +7,8 @@ English notes start with the first version that has an English interface. Earlie
 - The Settings window is simpler. Each page lists the common settings first and keeps the rest under More settings, with shorter notes. Window and About are now one page called General, and the two cover switches are now one Album cover setting under Appearance. Every setting is still there and keeps its value.
 - You can now change the keyboard shortcuts. On the new Shortcuts page in Settings, click one and press the new keys, use × to turn it off, or restore all the defaults. Shortcuts used by another app are marked. Menus and button tips show the new keys.
 - The window and the island now show fewer buttons: change lyrics, settings, island (or back to the window), full screen and lock. You can bring back the text size, timing and font buttons, or remove others, in Settings under Appearance, Buttons. Full screen keeps all of its buttons.
+- The window can now share the screen like any other window. Drag it with either mouse button to the left or right side, a corner or the top of the screen to snap it; dragging with the left button also shows the Windows preview. Drag it out to get the old size back. It stays in its half when the song changes, and when you come back from full screen or the island.
+- Resize the window from any side or corner, not only the bottom right.
 
 ## 2.2.0
 

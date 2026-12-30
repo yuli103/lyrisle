@@ -2238,6 +2238,7 @@ fn real_window() {
     let window = Window::create(move || Handlers {
         mouse: Box::new(|_| {}),
         command: Box::new(|_| {}),
+        settled: Box::new(|_| {}),
         moved: Box::new(move |b| {
             let _ = moves.send(b);
         }),
@@ -2394,6 +2395,7 @@ fn real_switch() {
         mouse: Box::new(|_| {}),
         command: Box::new(|_| {}),
         moved: Box::new(|_| {}),
+        settled: Box::new(|_| {}),
         hidden: Box::new(|| {}),
     })
     .unwrap();
@@ -2614,6 +2616,7 @@ fn real_fullscreen() {
         mouse: Box::new(|_| {}),
         command: Box::new(|_| {}),
         moved: Box::new(|_| {}),
+        settled: Box::new(|_| {}),
         hidden: Box::new(|| {}),
     })
     .unwrap();

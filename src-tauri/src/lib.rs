@@ -222,8 +222,12 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
         }
         "nextMonitor" => {
             if let (Some(to), Some(now)) = (win.next_monitor(), win.bounds()) {
+                let snapped = win.snapped().is_some();
                 let next = update(app, |s| {
-                    s.set_bounds(now);
+                    // 貼齊分割的大小不帶過去，用原本的
+                    if !snapped {
+                        s.set_bounds(now);
+                    }
                     // 兩種版面一起移，換歌時才不會跳回原本的螢幕
                     s.mincho_window = Some(to.bring(Layout::Mincho, s.mincho_window));
                     s.classic_window = Some(to.bring(Layout::Classic, s.classic_window));
@@ -307,7 +311,8 @@ fn create_window(app: &AppHandle, overlay: mpsc::Sender<Event>) -> windows::core
         Handlers {
             command: Box::new(move |name| drop(commands.send(Event::Command(name)))),
             mouse: Box::new(move |mouse| drop(overlay.send(Event::Mouse(mouse)))),
-            moved: Box::new(move |bounds| {
+            moved: Box::new(move |_| drop(moves.send(Event::Look))),
+            settled: Box::new(move |bounds| {
                 let state = saves.state::<App>();
                 // 連續切換時設定可能比視窗早變，這時還是全螢幕或靈動島的大小
                 let fixed = |m: window::Monitor| bounds == m.full || bounds == m.dock();
@@ -315,7 +320,6 @@ fn create_window(app: &AppHandle, overlay: mpsc::Sender<Event>) -> windows::core
                     lock(&state.settings).set_bounds(bounds);
                 }
                 let _ = state.save.send(());
-                let _ = moves.send(Event::Look);
             }),
             // Alt+F4 只是隱藏，要結束請用系統匣
             hidden: Box::new(move || refresh_tray(&app)),
@@ -362,6 +366,7 @@ pub fn run() {
             let (overlay, events) = mpsc::channel();
             let window = create_window(&handle, overlay.clone())?;
             window.place(settings.layout, settings.bounds())?;
+            window.set_snappable(true);
             window.set_topmost(settings.always_on_top);
             window.set_click_through(settings.locked);
             app.manage(App {
@@ -378,7 +383,7 @@ pub fn run() {
             });
             spawn_saver(handle.clone(), changes);
             let _ = app.state::<App>().save.send(());
-            drag::watch(window.handle);
+            drag::watch(window.clone());
             tray::create(&handle)?;
             hotkeys::register(&handle);
             refresh_tray(&handle);

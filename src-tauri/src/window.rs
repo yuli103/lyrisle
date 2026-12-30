@@ -8,19 +8,23 @@ use crate::{
 };
 use std::{
     cell::{Cell, OnceCell},
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc, Mutex, MutexGuard},
 };
 use windows::{
-    core::{w, Result, BOOL, HSTRING, PWSTR},
+    core::{s, w, Result, BOOL, HSTRING, PWSTR},
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Dwm::{DwmFlush, DwmGetWindowAttribute, DWMWA_CLOAKED},
+        Graphics::Dwm::{
+            DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMNCRP_DISABLED,
+            DWMWA_CLOAKED, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND,
+        },
         Graphics::Gdi::{
             EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromRect,
             MonitorFromWindow, ScreenToClient, HDC, HMONITOR, MONITORINFO,
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
         },
-        System::LibraryLoader::GetModuleHandleW,
+        System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
         UI::{
             Controls::{
                 InitCommonControlsEx, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, TOOLTIPS_CLASSW,
@@ -42,6 +46,12 @@ const MARGIN: f64 = 40.0;
 const TIPS_CHANGED: u32 = WM_APP + 1;
 /// 通知視窗執行緒顯示或收起滑鼠游標
 const CURSOR_CHANGED: u32 = WM_APP + 2;
+/// 視窗動過了；等系統排好位置，才知道是不是貼齊的
+const SETTLED: u32 = WM_APP + 3;
+/// 有這兩個樣式，Windows 才肯讓視窗貼齊分割和從邊緣縮放；外框另外藏起來
+const SNAPPABLE: WINDOW_STYLE = WINDOW_STYLE(WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0);
+/// 右鍵拖到離螢幕邊緣這麼近就貼齊
+const SNAP_EDGE: f64 = 8.0;
 
 fn min_size(layout: Layout) -> (f64, f64) {
     match layout {
@@ -64,6 +74,8 @@ pub struct Handlers {
     pub mouse: Box<dyn Fn(Mouse)>,
     /// 位置或大小變了
     pub moved: Box<dyn Fn(Bounds)>,
+    /// 停在新的位置，要記起來。貼齊分割的位置是暫時的，不會通知
+    pub settled: Box<dyn Fn(Bounds)>,
     /// 用鍵盤或連按兩下觸發的指令
     pub command: Box<dyn Fn(&'static str)>,
     /// 使用者按了 Alt+F4，視窗已經隱藏
@@ -79,6 +91,8 @@ pub struct Hits {
     pub song: Option<Rect>,
     pub buttons: Vec<(Rect, String)>,
     pub grip: Rect,
+    /// 邊緣多寬可以拉著縮放；0 是不能縮放
+    pub edge: f32,
     pub layout: Layout,
     /// 占滿螢幕，不能拖曳
     pub full: bool,
@@ -87,27 +101,74 @@ pub struct Hits {
 }
 
 impl Hits {
-    fn at(&self, x: i32, y: i32) -> Spot {
+    /// size 是視窗的大小
+    fn at(&self, x: i32, y: i32, size: (i32, i32)) -> Spot {
         let (x, y) = (x as f32, y as f32);
         let inside = |r: &Rect| r.contains(x, y);
         if inside(&self.grip) {
             Spot::Grip
         } else if self.buttons.iter().any(|(r, _)| inside(r)) {
             Spot::Button
+        } else if let Some(edge) = self.edge_at(x, y, size) {
+            Spot::Edge(edge)
         } else if self.bar.as_ref().is_some_and(inside) && !self.song.as_ref().is_some_and(inside) {
             Spot::Bar
         } else {
             Spot::Drag
         }
     }
+
+    /// 在哪一邊或哪個角上，用系統的 HT 代號表示
+    fn edge_at(&self, x: f32, y: f32, (w, h): (i32, i32)) -> Option<u32> {
+        if self.edge <= 0.0 {
+            return None;
+        }
+        let side = |v: f32, len: i32, reach: f32| (v < reach, v >= len as f32 - reach);
+        let (left, right) = side(x, w, self.edge);
+        let (top, bottom) = side(y, h, self.edge);
+        if !(left || right || top || bottom) {
+            return None;
+        }
+        // 角落沿著邊多留一點，比較好抓
+        let (near_left, near_right) = side(x, w, self.edge * 2.0);
+        let (near_top, near_bottom) = side(y, h, self.edge * 2.0);
+        Some(match (near_left, near_right, near_top, near_bottom) {
+            (true, _, true, _) => HTTOPLEFT,
+            (_, true, true, _) => HTTOPRIGHT,
+            (true, _, _, true) => HTBOTTOMLEFT,
+            (_, true, _, true) => HTBOTTOMRIGHT,
+            _ if left => HTLEFT,
+            _ if right => HTRIGHT,
+            _ if top => HTTOP,
+            _ => HTBOTTOM,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Spot {
     Grip,
+    Edge(u32),
     Button,
     Bar,
     Drag,
+}
+
+/// 貼齊分割的狀態
+#[derive(Default)]
+struct Dock {
+    /// 程式自己放到分割位置的；系統貼齊的另外問系統
+    held: Option<Bounds>,
+    /// 貼齊之前的位置，拖出來時要變回這個大小
+    normal: Option<Bounds>,
+    /// 還在拖，先不要記位置
+    dragging: bool,
+}
+
+type Shared<T> = Arc<Mutex<T>>;
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// 可以在任何執行緒上使用。HWND 不能跨執行緒傳遞，所以存原始數值
@@ -116,14 +177,14 @@ pub struct Window {
     pub handle: isize,
     /// 變換樣子的途中蓋住整個螢幕的透明視窗，只用來畫動畫
     pub veil: isize,
-    hits: Arc<Mutex<Hits>>,
+    hits: Shared<Hits>,
+    dock: Shared<Dock>,
 }
 
 struct State {
     handlers: Handlers,
-    hits: Arc<Mutex<Hits>>,
-    /// 正在縮放：按下時的滑鼠位置和視窗大小
-    resize: Cell<Option<(POINT, (i32, i32))>>,
+    hits: Shared<Hits>,
+    dock: Shared<Dock>,
     tips: HWND,
     tip_count: Cell<usize>,
 }
@@ -137,6 +198,8 @@ impl Window {
     pub fn create(handlers: impl FnOnce() -> Handlers + Send + 'static) -> Result<Self> {
         let hits = Arc::new(Mutex::new(Hits::default()));
         let shared = hits.clone();
+        let dock = Shared::<Dock>::default();
+        let docked = dock.clone();
         let (sender, created) = mpsc::channel();
         std::thread::Builder::new()
             .name("window".into())
@@ -147,7 +210,7 @@ impl Window {
                     let state = State {
                         handlers: handlers(),
                         hits: shared,
-                        resize: Cell::default(),
+                        dock: docked,
                         tips: *tips,
                         tip_count: Cell::default(),
                     };
@@ -161,7 +224,12 @@ impl Window {
             })
             .expect("無法建立視窗執行緒");
         let (handle, veil) = created.recv().expect("視窗執行緒意外結束")?;
-        Ok(Self { handle, veil, hits })
+        Ok(Self {
+            handle,
+            veil,
+            hits,
+            dock,
+        })
     }
 
     pub fn hwnd(&self) -> HWND {
@@ -169,8 +237,8 @@ impl Window {
     }
 
     pub fn show(&self) {
-        // 不搶走正在用的視窗的焦點
-        let _ = unsafe { ShowWindow(self.hwnd(), SW_SHOWNOACTIVATE) };
+        // 不搶走正在用的視窗的焦點；SW_SHOWNOACTIVATE 會把貼齊的視窗變回原本的大小
+        let _ = unsafe { ShowWindow(self.hwnd(), SW_SHOWNA) };
     }
 
     pub fn hide(&self) {
@@ -268,7 +336,7 @@ impl Window {
     }
 
     pub fn set_hits(&self, next: Hits) {
-        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let mut hits = lock(&self.hits);
         if *hits == next {
             return;
         }
@@ -307,6 +375,11 @@ impl Window {
     }
 
     pub fn put(&self, bounds: Bounds) -> Result<()> {
+        // 已經在這裡就別動，否則系統會取消貼齊
+        if self.bounds() == Some(bounds) {
+            return Ok(());
+        }
+        self.unzoom();
         let flags = SWP_NOZORDER | SWP_NOACTIVATE;
         let (width, height) = (bounds.width as i32, bounds.height as i32);
         // 先移動再改大小：移到縮放比例不同的螢幕時，會自動調整一次大小
@@ -322,6 +395,80 @@ impl Window {
             )?;
             SetWindowPos(self.hwnd(), None, bounds.x, bounds.y, width, height, flags)
         }
+    }
+
+    /// 只有小視窗可以貼齊和縮放；靈動島和全螢幕的大小是固定的
+    pub fn set_snappable(&self, on: bool) {
+        unsafe {
+            let style = GetWindowLongPtrW(self.hwnd(), GWL_STYLE);
+            let bits = SNAPPABLE.0 as isize;
+            let next = if on { style | bits } else { style & !bits };
+            if next == style {
+                return;
+            }
+            SetWindowLongPtrW(self.hwnd(), GWL_STYLE, next);
+            let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(self.hwnd(), None, 0, 0, 0, 0, keep | SWP_FRAMECHANGED);
+        }
+    }
+
+    /// 自己設定位置之前，先離開最大化
+    fn unzoom(&self) {
+        unsafe {
+            let style = GetWindowLongPtrW(self.hwnd(), GWL_STYLE);
+            let zoomed = WS_MAXIMIZE.0 as isize;
+            if style & zoomed != 0 {
+                SetWindowLongPtrW(self.hwnd(), GWL_STYLE, style & !zoomed);
+            }
+        }
+    }
+
+    /// 和其他視窗分割畫面，或最大化時的位置
+    pub fn snapped(&self) -> Option<Bounds> {
+        snapped(self.hwnd(), &self.dock)
+    }
+
+    /// 接下來要放到這個分割的位置，不當成一般的位置記下來
+    pub fn hold_at(&self, bounds: Option<Bounds>) {
+        lock(&self.dock).held = bounds;
+    }
+
+    /// 貼齊時換了版面，拖出來要用新版面的大小
+    pub fn set_normal(&self, bounds: Option<Bounds>) {
+        lock(&self.dock).normal = bounds;
+    }
+
+    /// 開始用右鍵拖。貼齊的視窗先變回原本的大小，並回傳左上角因此移了多少
+    pub fn grab(&self) -> (i32, i32) {
+        let normal = {
+            let mut dock = lock(&self.dock);
+            dock.dragging = true;
+            dock.normal
+        };
+        let mut at = POINT::default();
+        let (Some(from), Some(normal)) = (self.snapped(), normal) else {
+            return (0, 0);
+        };
+        if unsafe { GetCursorPos(&mut at) }.is_err() {
+            return (0, 0);
+        }
+        let to = pulled_out(from, normal, (at.x, at.y));
+        let _ = self.put(to);
+        (to.x - from.x, to.y - from.y)
+    }
+
+    /// 右鍵放開。在螢幕邊緣就貼齊，和系統用左鍵拖的規則一樣
+    pub fn drop_at(&self, x: i32, y: i32) {
+        let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+        let to = Monitor::read(monitor)
+            .filter(|_| snapping_allowed())
+            .and_then(|m| m.snap(x, y));
+        if let Some(to) = to {
+            self.hold_at(Some(to));
+            let _ = self.put(to);
+        }
+        lock(&self.dock).dragging = false;
+        let _ = unsafe { PostMessageW(Some(self.hwnd()), SETTLED, WPARAM(0), LPARAM(0)) };
     }
 
     /// 目前在哪個螢幕上
@@ -405,6 +552,51 @@ impl Window {
 
 pub fn topmost(hwnd: HWND) -> bool {
     has_style(hwnd, WS_EX_TOPMOST)
+}
+
+fn snapped(hwnd: HWND, dock: &Mutex<Dock>) -> Option<Bounds> {
+    let now = bounds(hwnd)?;
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+    let held = lock(dock).held == Some(now);
+    let system = || unsafe { IsZoomed(hwnd).as_bool() || arranged(hwnd) };
+    (style & SNAPPABLE.0 != 0 && (held || system())).then_some(now)
+}
+
+/// 系統有沒有把視窗貼齊。Windows 10 1903 才有這個函式，所以用查的
+fn arranged(hwnd: HWND) -> bool {
+    type Ask = unsafe extern "system" fn(HWND) -> BOOL;
+    static ASK: std::sync::OnceLock<Option<Ask>> = std::sync::OnceLock::new();
+    let ask = ASK.get_or_init(|| unsafe {
+        let user32 = GetModuleHandleW(w!("user32.dll")).ok()?;
+        let found = GetProcAddress(user32, s!("IsWindowArranged"))?;
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            Ask,
+        >(found))
+    });
+    ask.is_some_and(|ask| unsafe { ask(hwnd) }.as_bool())
+}
+
+/// 使用者可以在系統設定關掉「貼齊視窗」
+fn snapping_allowed() -> bool {
+    let mut on = BOOL(1);
+    let out = Some((&raw mut on).cast());
+    let flags = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
+    let read = unsafe { SystemParametersInfoW(SPI_GETWINARRANGING, 0, out, flags) };
+    read.is_err() || on.as_bool()
+}
+
+/// 從貼齊的位置拖出來，變回原本的大小，滑鼠仍然抓著同一個相對位置
+fn pulled_out(from: Bounds, normal: Bounds, (x, y): (i32, i32)) -> Bounds {
+    let axis = |at: i32, start: i32, size: u32, next: u32| {
+        let part = (at - start) as f64 / size.max(1) as f64;
+        at - (part.clamp(0.0, 1.0) * next as f64).round() as i32
+    };
+    Bounds {
+        x: axis(x, from.x, from.width, normal.width),
+        y: axis(y, from.y, from.height, normal.height),
+        ..normal
+    }
 }
 
 /// 視窗的這個位置有沒有被其他視窗擋住。滑鼠穿透時問不到系統，所以自己找
@@ -554,6 +746,12 @@ unsafe fn build() -> Result<(HWND, HWND, HWND)> {
         Some(instance),
         None,
     )?;
+    // 可以貼齊的視窗，系統會加上陰影和圓角；這裡的外觀都是自己畫的。舊版不認得的會失敗，沒有關係
+    let plain = |what, value: i32| {
+        let _ = DwmSetWindowAttribute(hwnd, what, (&raw const value).cast(), 4);
+    };
+    plain(DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED.0);
+    plain(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
     let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX {
         dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
         dwICC: ICC_WIN95_CLASSES,
@@ -620,15 +818,13 @@ fn point(l: LPARAM) -> POINT {
 }
 
 impl State {
-    fn spot(&self, at: POINT) -> Spot {
-        self.hits
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .at(at.x, at.y)
+    fn spot(&self, hwnd: HWND, at: POINT) -> Spot {
+        let size = bounds(hwnd).map_or((0, 0), |b| (b.width as i32, b.height as i32));
+        lock(&self.hits).at(at.x, at.y, size)
     }
 
     fn hits(&self) -> Hits {
-        self.hits.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.hits).clone()
     }
 
     unsafe fn update_cursor(&self, hwnd: HWND) {
@@ -643,8 +839,11 @@ impl State {
             SetCursor(None);
             return;
         }
-        let shape = match hits.at(at.x, at.y) {
-            Spot::Grip => IDC_SIZENWSE,
+        let shape = match self.spot(hwnd, at) {
+            Spot::Grip | Spot::Edge(HTTOPLEFT | HTBOTTOMRIGHT) => IDC_SIZENWSE,
+            Spot::Edge(HTTOPRIGHT | HTBOTTOMLEFT) => IDC_SIZENESW,
+            Spot::Edge(HTLEFT | HTRIGHT) => IDC_SIZEWE,
+            Spot::Edge(_) => IDC_SIZENS,
             Spot::Button => IDC_HAND,
             Spot::Bar => IDC_ARROW,
             Spot::Drag if hits.full => IDC_ARROW,
@@ -660,19 +859,71 @@ impl State {
             WM_NCHITTEST => {
                 let mut at = point(l);
                 let _ = ScreenToClient(hwnd, &mut at);
-                // 當成標題列，拖曳就由系統處理
-                let hit = match self.spot(at) {
+                // 當成標題列和外框，拖曳、縮放和貼齊就由系統處理
+                let hit = match self.spot(hwnd, at) {
                     Spot::Drag => HTCAPTION,
+                    Spot::Grip => HTBOTTOMRIGHT,
+                    Spot::Edge(edge) => edge,
                     _ => HTCLIENT,
                 };
                 return Some(LRESULT(hit as isize));
             }
+            // 整個視窗都是內容，不留系統的外框
+            WM_NCCALCSIZE | WM_NCPAINT => {}
+            WM_NCACTIVATE => return Some(DefWindowProcW(hwnd, msg, w, LPARAM(-1))),
+            WM_GETMINMAXINFO => {
+                let layout = lock(&self.hits).layout;
+                let (mut least_w, mut least_h) = min_size(layout);
+                // 換版面時大小會比記下的版面先變，只有使用者在拉的時候才照版面限制
+                if !lock(&self.dock).dragging {
+                    let other = min_size(match layout {
+                        Layout::Mincho => Layout::Classic,
+                        Layout::Classic => Layout::Mincho,
+                    });
+                    (least_w, least_h) = (least_w.min(other.0), least_h.min(other.1));
+                }
+                let scale = GetDpiForWindow(hwnd) as f64 / 96.0;
+                let info = &mut *(l.0 as *mut MINMAXINFO);
+                info.ptMinTrackSize = POINT {
+                    x: (least_w * scale) as i32,
+                    y: (least_h * scale) as i32,
+                };
+            }
+            // 沒有標題列的視窗最大化會蓋住工作列，改成只占工作區
+            WM_WINDOWPOSCHANGING if IsZoomed(hwnd).as_bool() => {
+                let pos = &mut *(l.0 as *mut WINDOWPOS);
+                if pos.flags & SWP_NOSIZE != SWP_NOSIZE || pos.flags & SWP_NOMOVE != SWP_NOMOVE {
+                    let r = RECT {
+                        left: pos.x,
+                        top: pos.y,
+                        right: pos.x + pos.cx,
+                        bottom: pos.y + pos.cy,
+                    };
+                    let sized = pos.flags & (SWP_NOSIZE | SWP_NOMOVE) == Default::default();
+                    let monitor = match sized {
+                        true => MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST),
+                        false => MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                    };
+                    let work = Monitor::read(monitor)?.work;
+                    (pos.x, pos.y) = (work.x, work.y);
+                    (pos.cx, pos.cy) = (work.width as i32, work.height as i32);
+                    pos.flags &= !(SWP_NOSIZE | SWP_NOMOVE);
+                }
+            }
+            // 工作列上沒有按鈕，縮到最小就找不回來了
+            WM_SYSCOMMAND if w.0 as u32 & 0xFFF0 == SC_MINIMIZE => {}
+            WM_ENTERSIZEMOVE => lock(&self.dock).dragging = true,
+            WM_EXITSIZEMOVE => {
+                lock(&self.dock).dragging = false;
+                let _ = PostMessageW(Some(hwnd), SETTLED, WPARAM(0), LPARAM(0));
+            }
+            SETTLED => self.settle(hwnd),
             WM_SETCURSOR => {
                 self.update_cursor(hwnd);
                 return Some(LRESULT(1));
             }
             CURSOR_CHANGED => self.update_cursor(hwnd),
-            WM_NCLBUTTONDBLCLK => (self.handlers.command)("fullscreen"),
+            WM_NCLBUTTONDBLCLK if w.0 as u32 == HTCAPTION => (self.handlers.command)("fullscreen"),
             WM_NCLBUTTONDOWN if self.hits().full => {}
             WM_KEYDOWN if w.0 == VK_ESCAPE.0 as usize => (self.handlers.command)("exitFullscreen"),
             // 螢幕拔掉或改了解析度，原本的大小就不對了
@@ -680,48 +931,30 @@ impl State {
             WM_LBUTTONDOWN => {
                 let at = point(l);
                 SetCapture(hwnd);
-                if self.spot(at) == Spot::Grip {
-                    let mut start = POINT::default();
-                    let size = bounds(hwnd)?;
-                    GetCursorPos(&mut start).ok()?;
-                    self.resize
-                        .set(Some((start, (size.width as i32, size.height as i32))));
-                } else {
-                    mouse(Mouse::Press(at.x, at.y));
-                }
+                mouse(Mouse::Press(at.x, at.y));
             }
             WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
-                if let Some((start, size)) = self.resize.get() {
-                    self.resize_to(hwnd, start, size);
-                }
                 mouse(Mouse::Move);
                 return None; // 提示文字也要收到
             }
             WM_LBUTTONUP => {
                 let at = point(l);
-                if self.resize.take().is_none() {
-                    mouse(Mouse::Release(at.x, at.y));
-                }
+                mouse(Mouse::Release(at.x, at.y));
                 let _ = ReleaseCapture();
             }
-            WM_CAPTURECHANGED => {
-                self.resize.set(None);
-                mouse(Mouse::Cancel);
-            }
+            WM_CAPTURECHANGED => mouse(Mouse::Cancel),
             WM_DPICHANGED => {
-                // 縮放到一半時大小由滑鼠決定
-                if self.resize.get().is_none() {
-                    let r = &*(l.0 as *const RECT);
-                    let (width, height) = (r.right - r.left, r.bottom - r.top);
-                    let flags = SWP_NOZORDER | SWP_NOACTIVATE;
-                    let _ = SetWindowPos(hwnd, None, r.left, r.top, width, height, flags);
-                }
+                let r = &*(l.0 as *const RECT);
+                let (width, height) = (r.right - r.left, r.bottom - r.top);
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                let _ = SetWindowPos(hwnd, None, r.left, r.top, width, height, flags);
             }
             WM_WINDOWPOSCHANGED => {
                 // 還沒顯示時的移動是程式自己在定位，不用記
                 if IsWindowVisible(hwnd).as_bool() {
                     if let Some(bounds) = bounds(hwnd) {
                         (self.handlers.moved)(bounds);
+                        let _ = PostMessageW(Some(hwnd), SETTLED, WPARAM(0), LPARAM(0));
                     }
                 }
             }
@@ -741,22 +974,45 @@ impl State {
         Some(LRESULT(0))
     }
 
-    unsafe fn resize_to(&self, hwnd: HWND, start: POINT, size: (i32, i32)) {
-        let mut at = POINT::default();
-        if GetCursorPos(&mut at).is_err() {
+    /// 停下來了。一般的位置要記住，貼齊的不用
+    fn settle(&self, hwnd: HWND) {
+        let Some(now) = bounds(hwnd).filter(|_| unsafe { IsWindowVisible(hwnd).as_bool() }) else {
+            return;
+        };
+        let snapped = snapped(hwnd, &self.dock).is_some();
+        let mut dock = lock(&self.dock);
+        if dock.dragging {
             return;
         }
-        let layout = self.hits.lock().unwrap_or_else(|e| e.into_inner()).layout;
-        let (least_w, least_h) = min_size(layout);
-        let scale = GetDpiForWindow(hwnd) as f64 / 96.0;
-        let width = (size.0 + at.x - start.x).max((least_w * scale) as i32);
-        let height = (size.1 + at.y - start.y).max((least_h * scale) as i32);
-        let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
-        let _ = SetWindowPos(hwnd, None, 0, 0, width, height, flags);
+        let held = dock.held.filter(|h| *h != now);
+        if held.is_some() {
+            dock.held = None;
+        }
+        if snapped {
+            return;
+        }
+        // 靈動島和全螢幕不算
+        if unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32 & SNAPPABLE.0 != 0 {
+            let same = |h: Bounds| (h.width, h.height) == (now.width, now.height);
+            // 自己放到分割位置的，系統不知道原本多大，拖出來要自己變回去
+            if let (true, Some(normal)) = (held.is_some_and(same), dock.normal) {
+                drop(dock);
+                let mut at = POINT::default();
+                let _ = unsafe { GetCursorPos(&mut at) };
+                let to = pulled_out(now, normal, (at.x, at.y));
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                let (w, h) = (to.width as i32, to.height as i32);
+                let _ = unsafe { SetWindowPos(hwnd, None, to.x, to.y, w, h, flags) };
+                return;
+            }
+            dock.normal = Some(now);
+        }
+        drop(dock);
+        (self.handlers.settled)(now);
     }
 
     unsafe fn update_tips(&self, hwnd: HWND) {
-        let hits = self.hits.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let hits = self.hits();
         let tool = |id: usize| TTTOOLINFOW {
             // 最後一個欄位是新版元件才有的，不算進去兩種版本都能用
             cbSize: (size_of::<TTTOOLINFOW>() - size_of::<usize>()) as u32,
@@ -822,6 +1078,31 @@ impl Monitor {
             full: area(info.rcMonitor),
             work: area(info.rcWork),
             scale: dpi as f64 / 96.0,
+        })
+    }
+
+    /// 滑鼠在螢幕邊緣放開時該占哪裡：左右各半、四角各四分之一，上緣是整個工作區
+    fn snap(&self, x: i32, y: i32) -> Option<Bounds> {
+        let (full, work) = (self.full, self.work);
+        let reach = (SNAP_EDGE * self.scale) as i32;
+        let left = x < full.x + reach;
+        let right = x >= full.x + full.width as i32 - reach;
+        if !left && !right {
+            return (y < full.y + reach).then_some(work);
+        }
+        let (w, h) = (work.width / 2, work.height / 2);
+        let corner = full.height as i32 / 8;
+        let top = y < full.y + corner;
+        let bottom = y >= full.y + full.height as i32 - corner;
+        Some(Bounds {
+            x: if left { work.x } else { work.x + w as i32 },
+            y: if bottom { work.y + h as i32 } else { work.y },
+            width: if left { w } else { work.width - w },
+            height: match (top, bottom) {
+                (true, _) => h,
+                (_, true) => work.height - h,
+                _ => work.height,
+            },
         })
     }
 
@@ -1053,5 +1334,222 @@ mod tests {
         );
         assert!((back.x - b.x).abs() <= 1 && (back.y - b.y).abs() <= 1);
         assert_eq!((back.width, back.height), (b.width, b.height));
+    }
+
+    #[test]
+    fn dropping_at_the_edge_splits_the_screen() {
+        // 左邊有另一個螢幕，工作列在下面
+        let full = Bounds {
+            x: -1920,
+            height: 1080,
+            ..SCREEN
+        };
+        let work = Bounds { x: -1920, ..SCREEN };
+        let monitor = Monitor {
+            full,
+            work,
+            scale: 1.0,
+        };
+        let b = |x, y, width, height| {
+            Some(Bounds {
+                x,
+                y,
+                width,
+                height,
+            })
+        };
+        assert_eq!(monitor.snap(-1920, 500), b(-1920, 0, 960, 1040));
+        assert_eq!(monitor.snap(-1, 500), b(-960, 0, 960, 1040));
+        assert_eq!(monitor.snap(-1920, 0), b(-1920, 0, 960, 520));
+        assert_eq!(monitor.snap(-1, 1079), b(-960, 520, 960, 520));
+        assert_eq!(monitor.snap(-900, 0), Some(work));
+        assert_eq!(monitor.snap(-900, 1079), None);
+        assert_eq!(monitor.snap(-900, 500), None);
+    }
+
+    #[test]
+    fn pulling_out_keeps_the_mouse_on_the_window() {
+        let half = Bounds {
+            width: 960,
+            ..SCREEN
+        };
+        let normal = Bounds {
+            x: 700,
+            y: 700,
+            width: 340,
+            height: 300,
+        };
+        for at in [(0, 0), (480, 520), (959, 1039)] {
+            let b = pulled_out(half, normal, at);
+            assert_eq!((b.width, b.height), (340, 300));
+            assert!((b.x..=b.x + 340).contains(&at.0) && (b.y..=b.y + 300).contains(&at.1));
+        }
+    }
+
+    #[test]
+    fn edges_resize_and_the_middle_drags() {
+        let size = (400, 200);
+        let hits = Hits {
+            edge: 6.0,
+            ..Default::default()
+        };
+        assert_eq!(hits.at(200, 100, size), Spot::Drag);
+        assert_eq!(hits.at(2, 100, size), Spot::Edge(HTLEFT));
+        assert_eq!(hits.at(399, 100, size), Spot::Edge(HTRIGHT));
+        assert_eq!(hits.at(200, 0, size), Spot::Edge(HTTOP));
+        assert_eq!(hits.at(200, 199, size), Spot::Edge(HTBOTTOM));
+        assert_eq!(hits.at(10, 2, size), Spot::Edge(HTTOPLEFT));
+        assert_eq!(hits.at(399, 190, size), Spot::Edge(HTBOTTOMRIGHT));
+        // 靈動島和全螢幕不能縮放
+        assert_eq!(Hits::default().at(2, 100, size), Spot::Drag);
+    }
+
+    /// 用滑鼠拖到螢幕邊緣要能和其他視窗分割。會動到滑鼠，大約五秒，所以平常不跑：
+    /// cargo test --lib real_snap -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_snap() {
+        use std::time::Duration;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+            MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
+            MOUSE_EVENT_FLAGS,
+        };
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        let mouse = |dwFlags: MOUSE_EVENT_FLAGS| unsafe {
+            let mi = MOUSEINPUT {
+                dwFlags,
+                ..Default::default()
+            };
+            let input = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 { mi },
+            };
+            SendInput(&[input], size_of::<INPUT>() as i32);
+        };
+        // 貼齊後系統會問另一邊要放什麼，按 Esc 關掉
+        let escape = || unsafe {
+            for dwFlags in [Default::default(), KEYEVENTF_KEYUP] {
+                let ki = KEYBDINPUT {
+                    wVk: VK_ESCAPE,
+                    dwFlags,
+                    ..Default::default()
+                };
+                let input = INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 { ki },
+                };
+                SendInput(&[input], size_of::<INPUT>() as i32);
+            }
+        };
+        let drag = |from: (i32, i32), to: (i32, i32)| unsafe {
+            SetCursorPos(from.0, from.1).unwrap();
+            wait(60);
+            mouse(MOUSEEVENTF_LEFTDOWN);
+            wait(60);
+            for i in 1..=20 {
+                let at = |a: i32, b: i32| a + (b - a) * i / 20;
+                SetCursorPos(at(from.0, to.0), at(from.1, to.1)).unwrap();
+                mouse(MOUSEEVENTF_MOVE);
+                wait(12);
+            }
+            wait(250);
+            mouse(MOUSEEVENTF_LEFTUP);
+            wait(700);
+        };
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let (sender, settled) = mpsc::channel();
+        let window = Window::create(move || Handlers {
+            mouse: Box::new(|_| {}),
+            command: Box::new(|_| {}),
+            moved: Box::new(|_| {}),
+            settled: Box::new(move |b| drop(sender.send(b))),
+            hidden: Box::new(|| {}),
+        })
+        .unwrap();
+        window.place(Layout::Classic, None).unwrap();
+        window.set_snappable(true);
+        window.show();
+        wait(300);
+        let monitor = window.here().unwrap();
+        let (full, work) = (monitor.full, monitor.work);
+        let start = window.bounds().unwrap();
+        assert_eq!(settled.try_iter().last(), Some(start));
+        let middle = |b: Bounds| (b.x + b.width as i32 / 2, b.y + b.height as i32 / 2);
+        let size = |b: Bounds| (b.width, b.height);
+        let center = middle(full);
+
+        // 左鍵拖到左邊：系統貼齊，位置不記
+        drag(middle(start), (full.x, center.1));
+        escape();
+        wait(300);
+        let half = window.bounds().unwrap();
+        println!("工作區 {work:?}\n系統貼齊 {half:?}");
+        assert!(arranged(window.hwnd()), "系統沒有貼齊");
+        assert_eq!((half.x, half.y, half.height), (work.x, work.y, work.height));
+        assert!(half.width < work.width);
+        assert_eq!(window.snapped(), Some(half));
+        assert_eq!(settled.try_iter().last(), None, "貼齊的位置不能記");
+
+        // 隱藏再顯示要留在原地
+        window.hide();
+        window.show();
+        wait(300);
+        assert_eq!(window.bounds(), Some(half));
+        window.put(half).unwrap();
+        assert!(arranged(window.hwnd()), "放回原位不能取消貼齊");
+
+        // 拖出來變回原本的大小
+        drag(middle(half), center);
+        let out = window.bounds().unwrap();
+        assert_eq!(size(out), size(start));
+        assert_eq!(window.snapped(), None);
+        assert_eq!(settled.try_iter().last(), Some(out));
+
+        // 右鍵拖到右邊，再用左鍵拖出來
+        window.drop_at(full.x + full.width as i32 - 1, center.1);
+        wait(300);
+        let right = window.bounds().unwrap();
+        assert_eq!(
+            Some(right),
+            monitor.snap(full.x + full.width as i32 - 1, center.1)
+        );
+        assert_eq!(window.snapped(), Some(right));
+        assert_eq!(settled.try_iter().last(), None);
+        drag(middle(right), center);
+        assert_eq!(size(window.bounds().unwrap()), size(start));
+        assert_eq!(window.snapped(), None);
+
+        // 從邊緣縮放
+        let now = window.bounds().unwrap();
+        window.set_hits(Hits {
+            edge: 6.0 * window.scale(),
+            layout: Layout::Classic,
+            ..Default::default()
+        });
+        let edge = (now.x + 1, middle(now).1);
+        drag(edge, (edge.0 + 60, edge.1));
+        let narrow = window.bounds().unwrap();
+        println!("從左邊縮小 {now:?} → {narrow:?}");
+        assert!((now.width - narrow.width).abs_diff(60) < 12);
+        assert_eq!(narrow.x + narrow.width as i32, now.x + now.width as i32);
+
+        // 拖到上緣最大化，不蓋住工作列
+        drag(middle(narrow), (center.0, full.y));
+        escape();
+        wait(300);
+        println!("上緣 {:?}", window.bounds());
+        assert_eq!(window.bounds(), Some(work));
+        assert_eq!(window.snapped(), Some(work));
+
+        // 全螢幕要占滿，而且不能再貼齊
+        window.set_snappable(false);
+        window.put(full).unwrap();
+        assert_eq!(window.bounds(), Some(full));
+        assert_eq!(window.snapped(), None);
+        let dock = monitor.dock();
+        window.put(dock).unwrap();
+        assert_eq!(window.bounds(), Some(dock));
+        window.close();
     }
 }

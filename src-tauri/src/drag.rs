@@ -3,7 +3,7 @@
 //! 鎖定時滑鼠會穿透，視窗本身收不到任何事件，所以改用系統層級的滑鼠掛鉤。
 //! 沒有拖動就放開時，把右鍵補送給後面的視窗，原本的右鍵選單才不會失效。
 
-use crate::window;
+use crate::window::{self, Window};
 use std::{
     cell::{Cell, OnceCell},
     sync::{
@@ -15,6 +15,7 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Dwm::DwmFlush,
     UI::{
+        HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
         Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
             MOUSEINPUT, MOUSE_EVENT_FLAGS,
@@ -47,7 +48,7 @@ const REPLAY: usize = 0x4C59_5249;
 
 thread_local! {
     static TARGET: Cell<HWND> = Cell::default();
-    static MOVES: OnceCell<mpsc::Sender<(i32, i32)>> = const { OnceCell::new() };
+    static MOVES: OnceCell<mpsc::Sender<Step>> = const { OnceCell::new() };
     static GESTURE: Cell<Option<Gesture>> = const { Cell::new(None) };
 }
 
@@ -56,6 +57,13 @@ struct Gesture {
     start: (i32, i32),
     origin: (i32, i32),
     moved: bool,
+}
+
+/// 交給另一條執行緒做的一步
+struct Step {
+    to: (i32, i32),
+    /// 放開時滑鼠在哪裡；還在拖就是 None
+    dropped: Option<(i32, i32)>,
 }
 
 impl Gesture {
@@ -69,13 +77,12 @@ impl Gesture {
 }
 
 /// 掛鉤要在有訊息迴圈的執行緒上，獨立一條才不會被畫面卡住而拖慢整個系統的滑鼠
-/// Tauri 用的 windows crate 版本可能不同，HWND 型別不相通，所以收原始數值
-pub fn watch(hwnd: isize) {
+pub fn watch(window: Window) {
     std::thread::Builder::new()
         .name("drag".into())
         .spawn(move || {
-            TARGET.set(HWND(hwnd as _));
-            MOVES.with(|moves| moves.set(spawn_mover(hwnd))).unwrap();
+            TARGET.set(window.hwnd());
+            MOVES.with(|moves| moves.set(spawn_mover(window))).unwrap();
             let _hook = match unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(hook), None, 0) } {
                 Ok(hook) => hook,
                 Err(e) => return eprintln!("右鍵拖動無法使用：{e}"),
@@ -92,15 +99,30 @@ pub fn watch(hwnd: isize) {
 
 /// 滑鼠每秒可能回報上千次，每次都搬視窗會排隊，看起來就是跟不上。
 /// 所以只搬到最新的位置，而且搬完、畫面更新後才搬下一次
-fn spawn_mover(hwnd: isize) -> mpsc::Sender<(i32, i32)> {
-    let (sender, moves) = mpsc::channel();
+fn spawn_mover(window: Window) -> mpsc::Sender<Step> {
+    let (sender, moves) = mpsc::channel::<Step>();
     std::thread::spawn(move || {
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-        while let Ok(next) = moves.recv() {
-            let (x, y) = moves.try_iter().last().unwrap_or(next);
+        // 從貼齊的位置拖出來會變回原本的大小，左上角要跟著修正
+        let mut shift = None;
+        while let Ok(mut step) = moves.recv() {
+            // 放開的那一步不能跳過
+            while step.dropped.is_none() {
+                match moves.try_recv() {
+                    Ok(next) => step = next,
+                    Err(_) => break,
+                }
+            }
+            let (dx, dy) = *shift.get_or_insert_with(|| window.grab());
+            let (x, y) = (step.to.0 + dx, step.to.1 + dy);
             unsafe {
-                let _ = SetWindowPos(HWND(hwnd as _), None, x, y, 0, 0, flags);
+                let _ = SetWindowPos(window.hwnd(), None, x, y, 0, 0, flags);
                 let _ = DwmFlush();
+            }
+            if let Some((x, y)) = step.dropped {
+                window.drop_at(x, y);
+                shift = None;
             }
         }
     });
@@ -140,17 +162,19 @@ fn handle(event: u32, at: POINT) -> bool {
         WM_MOUSEMOVE => {
             if let Some(mut gesture) = GESTURE.get() {
                 if let Some(position) = gesture.drag_to(at.x, at.y) {
-                    MOVES.with(|moves| moves.get().map(|m| m.send(position)));
+                    send(position, None);
                 }
                 GESTURE.set(Some(gesture));
             }
             false
         }
         WM_RBUTTONUP => {
-            let Some(gesture) = GESTURE.take() else {
+            let Some(mut gesture) = GESTURE.take() else {
                 return false;
             };
-            if !gesture.moved {
+            if let Some(position) = gesture.drag_to(at.x, at.y) {
+                send(position, Some((at.x, at.y)));
+            } else {
                 // 掛鉤要盡快返回，補送留給訊息迴圈做
                 let _ = unsafe { PostMessageW(None, WM_APP, WPARAM(0), LPARAM(0)) };
             }
@@ -158,6 +182,10 @@ fn handle(event: u32, at: POINT) -> bool {
         }
         _ => false,
     }
+}
+
+fn send(to: (i32, i32), dropped: Option<(i32, i32)>) {
+    MOVES.with(|moves| moves.get().map(|m| m.send(Step { to, dropped })));
 }
 
 fn replay_click() {

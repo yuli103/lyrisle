@@ -464,9 +464,9 @@ fn view(
         item(
             tr(["畫面上的按鈕", "Buttons", "画面のボタン"]),
             tr([
-                "小視窗和靈動島要放哪些，可以選好幾個。",
-                "For the window and the island. Pick any number.",
-                "ウィンドウとアイランドに置くもの。いくつでも選べます。",
+                "鎖定一定會在。字級和字體只在小視窗。",
+                "Lock always stays. Size and font: window only.",
+                "ロックは常に表示。サイズとフォントはウィンドウだけ。",
             ]),
             Control::Options(
                 TOOLS

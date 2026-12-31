@@ -202,6 +202,8 @@ impl Tool {
 /// 工具列上會變的文字
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Values {
+    /// 小視窗和靈動島要放哪些按鈕；占滿螢幕時全部都放
+    pub tools: Vec<String>,
     pub size: String,
     pub lead: String,
     pub font: String,
@@ -569,26 +571,38 @@ impl View {
             parts.push(Part::Button(b, button, ""));
             parts
         };
-        let mut groups = Vec::new();
-        if !self.island {
-            groups.push(group(pair(Tool::Smaller, "size", Tool::Bigger)));
+        let has = |name: &str| self.full || values.tools.iter().any(|t| t == name);
+        // 橫的小視窗永遠一行，放不下時從數字大的開始拿掉，鎖定（0）一定留著
+        let line = !v && !float;
+        let mut groups: Vec<(u8, Vec<Part>)> = Vec::new();
+        if !self.island && has("size") {
+            groups.push((1, group(pair(Tool::Smaller, "size", Tool::Bigger))));
         }
-        groups.push(group(pair(Tool::Later, "lead", Tool::Earlier)));
-        if !self.island && (v || w > 245.0) {
-            groups.push(vec![Part::Button(Tool::Font, labelled(font), font)]);
+        if has("lead") {
+            groups.push((2, group(pair(Tool::Later, "lead", Tool::Earlier))));
         }
-        groups.push(vec![Part::Button(Tool::Next, labelled(version), version)]);
-        if self.full {
-            groups.push(vec![Part::Button(Tool::Exit, button, "")]);
-        } else {
-            // 橫式永遠一行，太窄時只留鎖定；快捷鍵和連按兩下仍然可以用
-            if v || w > 530.0 {
-                groups.push(vec![Part::Button(Tool::Fullscreen, button, "")]);
-            }
-            groups.push(vec![Part::Button(Tool::Lock, button, "")]);
+        if !self.island && has("font") {
+            groups.push((4, vec![Part::Button(Tool::Font, labelled(font), font)]));
         }
+        if has("next") {
+            let part = Part::Button(Tool::Next, labelled(version), version);
+            groups.push((3, vec![part]));
+        }
+        let single = |tool| vec![Part::Button(tool, button, "")];
+        if line && has("settings") {
+            groups.push((6, single(Tool::Settings)));
+        }
+        if line && has("island") {
+            groups.push((7, single(Tool::Island)));
+        }
+        let wide = !self.full && has("fullscreen") && (v || line || w > 530.0);
+        if wide {
+            groups.push((5, single(Tool::Fullscreen)));
+        }
+        groups.push((0, single(if self.full { Tool::Exit } else { Tool::Lock })));
+        // 靈動島上的這個是回去的路，不能拿掉
         if self.island {
-            groups.push(vec![Part::Button(Tool::Undock, button, "")]);
+            groups.push((0, single(Tool::Undock)));
         }
         let width = |g: &Vec<Part>| -> f32 {
             g.iter()
@@ -607,9 +621,21 @@ impl View {
         };
         let (left, right) = if float { (10.0, 10.0) } else { (left, right) };
         let room = w - left - right;
+        if line {
+            // 歌名也要留一點位置
+            let room = room - if w > 480.0 { 60.0 } else { 0.0 };
+            loop {
+                let used: f32 = groups.iter().map(|g| width(&g.1) + gap).sum::<f32>() - gap;
+                let last = groups.iter().map(|g| g.0).max().unwrap_or(0);
+                if used <= room || last == 0 {
+                    break;
+                }
+                groups.retain(|g| g.0 != last);
+            }
+        }
         // 直式放不下時換行，橫式永遠一行
         let mut rows: Vec<(Vec<Vec<Part>>, f32)> = Vec::new();
-        for g in groups {
+        for (_, g) in groups {
             let need = width(&g);
             match rows.last_mut() {
                 Some((row, used)) if !v || *used + gap + need <= room => {
@@ -622,19 +648,19 @@ impl View {
 
         // 不能因此多出一排或擠掉歌名，放不下就算了；系統匣也能打開設定
         if let Some((row, used)) = rows.last_mut() {
-            for (tool, least) in [(Tool::Settings, 620.0), (Tool::Island, 680.0)] {
+            for (tool, name, least) in [
+                (Tool::Settings, "settings", 620.0),
+                (Tool::Island, "island", 680.0),
+            ] {
                 let fits = match v {
                     true => *used + gap + button <= room,
                     false => w > least,
                 };
-                if !fits || self.island && tool == Tool::Island {
+                if line || !has(name) || !fits || self.island && tool == Tool::Island {
                     continue;
                 }
-                let last = if self.full {
-                    1
-                } else {
-                    2 + self.island as usize
-                };
+                // 排在全螢幕、鎖定和回到小視窗的前面
+                let last = 1 + wide as usize + self.island as usize;
                 let at = row.len().saturating_sub(last);
                 row.insert(at, vec![Part::Button(tool, button, "")]);
                 *used += gap + button;
@@ -763,7 +789,13 @@ mod tests {
     use super::*;
 
     fn values() -> Values {
+        let all = ["size", "lead", "font", "next", "settings", "island"];
         Values {
+            tools: all
+                .iter()
+                .chain(&["fullscreen"])
+                .map(|t| t.to_string())
+                .collect(),
             size: "96".into(),
             lead: "提前 10.0s".into(),
             font: "黑體".into(),
@@ -807,6 +839,67 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_the_picked_buttons_are_shown() {
+        let base = View {
+            h: 200.0,
+            unlocked: true,
+            ..Default::default()
+        };
+        let tools = |view: View, picked: &[String]| -> Vec<Tool> {
+            let values = Values {
+                tools: picked.to_vec(),
+                ..values()
+            };
+            let bar = view.toolbar(&values, &measure);
+            let shown = bar.buttons.iter().map(|b| b.0);
+            shown.filter(|t| !matches!(t, Tool::Fold { .. })).collect()
+        };
+        let usual = &crate::settings::Settings::default().tools;
+        use Tool::*;
+        // 預設的 5 個在最窄的小視窗也放得下
+        for w in [210.0, 300.0, 370.0, 500.0, 900.0] {
+            assert_eq!(
+                tools(View { w, ..base }, usual),
+                [Next, Settings, Island, Fullscreen, Lock],
+                "{w}"
+            );
+        }
+        let island = View {
+            w: 700.0,
+            island: true,
+            ..base
+        };
+        assert_eq!(
+            tools(island, usual),
+            [Next, Settings, Fullscreen, Lock, Undock]
+        );
+        let tate = View {
+            w: 300.0,
+            h: 500.0,
+            vertical: true,
+            ..base
+        };
+        assert_eq!(
+            tools(tate, usual),
+            [Next, Settings, Island, Fullscreen, Lock]
+        );
+        // 全部拿掉還是回得去、鎖得住
+        assert_eq!(tools(View { w: 900.0, ..base }, &[]), [Lock]);
+        assert_eq!(tools(island, &[]), [Lock, Undock]);
+        let sizes = tools(View { w: 900.0, ..base }, &["size".into()]);
+        assert_eq!(sizes, [Smaller, Bigger, Lock]);
+        // 占滿螢幕時不受影響
+        let full = View {
+            w: 1920.0,
+            h: 1080.0,
+            full: true,
+            ..base
+        };
+        assert_eq!(tools(full, &[]), tools(full, usual));
+        assert!(tools(full, &[]).contains(&Bigger));
     }
 
     fn apart(a: &Rect, b: &Rect) -> bool {

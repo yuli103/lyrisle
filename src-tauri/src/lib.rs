@@ -190,6 +190,10 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
             let at = fonts.iter().position(|(_, font)| *font == s.font);
             s.font = fonts[at.map_or(0, |i| (i + 1) % fonts.len())].1.into();
         })),
+        _ if name.starts_with(preferences::TOOL) => {
+            let tool = &name[preferences::TOOL.len()..];
+            update(app, |s| preferences::toggle_tool(s, tool));
+        }
         "resetHotkeys" => {
             update(app, |s| s.hotkeys.clear());
             hotkeys::register(app);

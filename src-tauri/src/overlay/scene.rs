@@ -413,6 +413,7 @@ impl Scene {
                 true => song(&self.tracker).unwrap_or_default(),
                 false => String::new(),
             },
+            tools: s.tools.clone(),
             lead: format!("{side}{:.1}s", self.song_lead.abs()),
             font: font.into(),
             version: match index {

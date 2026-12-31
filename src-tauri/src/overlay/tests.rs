@@ -2182,7 +2182,9 @@ fn showcase() {
 #[test]
 fn buttons_act_only_when_released_on_the_same_button() {
     let bench = Bench::new();
-    let mut s = scene(settings(Layout::Classic, false), Status::Ok, demo::lines());
+    let mut set = settings(Layout::Classic, false);
+    set.tools.push("size".into());
+    let mut s = scene(set, Status::Ok, demo::lines());
     s.picture(&bench.painter.text, (900, 300), 1.0, false, START);
     let middle = |tool: Tool| {
         let r = s.toolbar.buttons.iter().find(|b| b.0 == tool).unwrap().1;

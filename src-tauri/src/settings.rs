@@ -93,6 +93,8 @@ pub struct Settings {
     pub panels: String,
     /// 改過的快捷鍵，沒改的不記；空字串是關掉。預設的在 hotkeys.rs
     pub hotkeys: BTreeMap<String, String>,
+    /// 小視窗和靈動島上要放哪些按鈕，名稱在 preferences.rs 的 TOOLS。鎖定一定有
+    pub tools: Vec<String>,
     /// 永遠在其他視窗的上面
     pub always_on_top: bool,
     /// 歌詞旁邊的小字：中文翻譯、羅馬拼音
@@ -137,6 +139,9 @@ impl Default for Settings {
             soft: false,
             panels: "tactical".into(),
             hotkeys: BTreeMap::new(),
+            tools: ["next", "settings", "island", "fullscreen"]
+                .map(String::from)
+                .into(),
             always_on_top: true,
             translation: true,
             roman: false,

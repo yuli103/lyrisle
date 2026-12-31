@@ -102,6 +102,18 @@ const COVERS: [(Words, &str); 4] = [
     (["只在小視窗", "Window", "小画面だけ"], "window"),
     (["不顯示", "Never", "表示しない"], "none"),
 ];
+/// 小視窗和靈動島上可以選的按鈕，存在設定的 tools
+const TOOLS: [(Words, &str); 7] = [
+    (["換歌詞", "Change lyrics", "歌詞を変更"], "next"),
+    (["設定", "Settings", "設定"], "settings"),
+    (["靈動島", "Island", "アイランド"], "island"),
+    (["全螢幕", "Full screen", "全画面"], "fullscreen"),
+    (["字級", "Text size", "文字サイズ"], "size"),
+    (["歌詞時間", "Timing", "歌詞の時間"], "lead"),
+    (["字體", "Font", "フォント"], "font"),
+];
+/// 顯示或隱藏按鈕的 id 開頭
+pub const TOOL: &str = "tool:";
 /// 語言的名稱用它自己的文字寫，選錯了也找得回來
 const LANGUAGES: [(Words, &str); 4] = [
     (["跟隨系統", "System", "システム"], "auto"),
@@ -278,6 +290,15 @@ pub fn choose(s: &mut Settings, hsl: &mut [f64; 3], key: &str, value: &str) -> b
     true
 }
 
+/// 顯示的按鈕隱藏起來，隱藏的放回去
+pub fn toggle_tool(s: &mut Settings, tool: &str) {
+    if s.tools.iter().any(|t| t == tool) {
+        s.tools.retain(|t| t != tool);
+    } else if TOOLS.iter().any(|t| t.1 == tool) {
+        s.tools.push(tool.into());
+    }
+}
+
 // ---------- 自訂顏色 ----------
 
 /// 滑桿該停在哪裡：顏色沒被別的地方改過就照記得的，否則從色碼算
@@ -439,6 +460,25 @@ fn view(
             tr(["專輯封面", "Album cover", "ジャケット"]),
             "",
             options("cover", &COVERS, cover),
+        ),
+        item(
+            tr(["畫面上的按鈕", "Buttons", "画面のボタン"]),
+            tr([
+                "小視窗和靈動島要放哪些，可以選好幾個。",
+                "For the window and the island. Pick any number.",
+                "ウィンドウとアイランドに置くもの。いくつでも選べます。",
+            ]),
+            Control::Options(
+                TOOLS
+                    .iter()
+                    .map(|(label, tool)| Choice {
+                        label: tr(*label).into(),
+                        id: format!("{TOOL}{tool}"),
+                        on: s.tools.iter().any(|t| t == tool),
+                        color: None,
+                    })
+                    .collect(),
+            ),
         ),
     ];
     let mut more_looks = Vec::new();
@@ -917,6 +957,13 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "tool:next",
+                "tool:settings",
+                "tool:island",
+                "tool:fullscreen",
+                "tool:size",
+                "tool:lead",
+                "tool:font",
                 "findLyrics",
                 "earlier",
                 "later",
@@ -932,6 +979,20 @@ mod tests {
                 "update"
             ]
         );
+    }
+
+    #[test]
+    fn buttons_on_the_lyrics_can_be_picked_one_by_one() {
+        let mut s = Settings::default();
+        for (_, tool) in TOOLS {
+            let had = s.tools.iter().any(|t| t == tool);
+            toggle_tool(&mut s, tool);
+            assert_ne!(s.tools.iter().any(|t| t == tool), had, "{tool}");
+            toggle_tool(&mut s, tool);
+            assert_eq!(s.tools.iter().filter(|t| *t == tool).count(), had as usize);
+        }
+        toggle_tool(&mut s, "unknown");
+        assert_eq!(s.tools.len(), Settings::default().tools.len());
     }
 
     #[test]

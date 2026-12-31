@@ -2378,7 +2378,10 @@ fn real_switch() {
     };
     use windows::Win32::{
         Foundation::{HWND, POINT},
-        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        Graphics::Gdi::{
+            BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+            GetPixel, ReleaseDC, SelectObject, SRCCOPY,
+        },
         UI::{
             HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
             WindowsAndMessaging::{
@@ -2472,12 +2475,27 @@ fn real_switch() {
         x: dock.x + dock.width as i32 / 2,
         y: dock.y + (16.0 * monitor.scale) as i32,
     };
+    // 只看一個點的話，標籤下面的細線剛好經過也會變亮，看起來像閃了一下。
+    // 所以一次拿上下一小段，取中間值：整片底色變了才算
     let (spot_x, spot_y) = (spot.x, spot.y);
+    let reach = (6.0 * monitor.scale) as i32;
     let light = move || unsafe {
+        let high = reach * 2 + 1;
         let dc = GetDC(None);
-        let color = GetPixel(dc, spot_x, spot_y).0;
+        let copy = CreateCompatibleDC(Some(dc));
+        let bitmap = CreateCompatibleBitmap(dc, 1, high);
+        let old = SelectObject(copy, bitmap.into());
+        let top = spot_y - reach;
+        BitBlt(copy, 0, 0, 1, high, Some(dc), spot_x, top, SRCCOPY).unwrap();
+        let mut seen: Vec<_> = (0..high)
+            .map(|y| (GetPixel(copy, 0, y).0 & 255) as i32)
+            .collect();
+        SelectObject(copy, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(copy);
         ReleaseDC(None, dc);
-        (color & 255) as i32
+        seen.sort_unstable();
+        seen[seen.len() / 2]
     };
     // 做 act 的時候一直看，回傳之前、途中最暗和最亮、之後
     let watch = |act: &dyn Fn()| {

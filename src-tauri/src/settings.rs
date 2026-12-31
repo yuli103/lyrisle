@@ -3,6 +3,9 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 
+/// 小視窗和靈動島預設的字級
+pub const FONT: u32 = 32;
+pub const ISLAND: u32 = 20;
 pub const MIN_FONT: u32 = 10;
 pub const MAX_FONT: u32 = 96;
 pub const MAX_LEAD: f64 = 10.0;
@@ -50,11 +53,16 @@ pub struct Settings {
     /// 使用者選的方向：auto 依歌詞的語言，或固定 vertical、horizontal
     pub direction: String,
     pub font: String,
+    /// 小視窗的字級：視窗是預設大小時的 px，放大縮小視窗時跟著變
     pub font_size: u32,
+    /// font_size 已經是上面說的意思。2.3.0 以前固定大小，第一次開啟時換算
+    pub scaled: bool,
     /// 所有歌的歌詞都提前幾秒，負數是延後；每首歌另外調的存在 leads.json
     pub lead: f64,
     /// 色碼，或 cover（從封面取色）
     pub color: String,
+    /// 顏色是自己調的，設定裡要顯示滑桿
+    pub custom_color: bool,
     /// 鎖定時的背景深淺；解鎖時固定有底色，才好拖曳和點按鈕
     pub locked_backdrop: f64,
     pub karaoke: String,
@@ -116,9 +124,11 @@ impl Default for Settings {
             layout: Layout::Mincho,
             direction: "auto".into(),
             font: "auto".into(),
-            font_size: 32,
+            font_size: FONT,
+            scaled: false,
             lead: 0.0,
             color: "#ffffff".into(),
+            custom_color: false,
             locked_backdrop: 0.0,
             karaoke: "all".into(),
             material: "plain".into(),
@@ -131,7 +141,7 @@ impl Default for Settings {
             side_cover: true,
             window_cover: false,
             island: false,
-            island_size: 20,
+            island_size: ISLAND,
             island_style: "black".into(),
             island_shape: "pill".into(),
             island_hide: "idle".into(),
@@ -139,7 +149,7 @@ impl Default for Settings {
             soft: false,
             panels: "tactical".into(),
             hotkeys: BTreeMap::new(),
-            tools: ["next", "settings", "island", "fullscreen"]
+            tools: ["size", "next", "settings", "island", "fullscreen"]
                 .map(String::from)
                 .into(),
             always_on_top: true,
@@ -186,12 +196,12 @@ impl Settings {
         self.tactical && self.soft
     }
 
-    /// 設定裡「歌詞畫面」選了哪一個
+    /// 歌詞的風格：tactical、soft（戰術玻璃）或 glass（液態玻璃，沒有裝飾）
     pub fn style(&self) -> &'static str {
         match (self.tactical, self.soft) {
-            (false, _) => "false",
+            (false, _) => "glass",
             (_, true) => "soft",
-            _ => "true",
+            _ => "tactical",
         }
     }
 
@@ -213,6 +223,49 @@ impl Settings {
         match self.fullscreen {
             true => self.side_cover,
             false => self.window_cover,
+        }
+    }
+
+    /// 目前的模式的字級
+    pub fn size(&self) -> u32 {
+        match self.mode() {
+            Mode::Window => self.font_size,
+            Mode::Full => self.full_zoom,
+            Mode::Island => self.island_size,
+        }
+    }
+
+    /// 改目前的模式的字級，另外兩種不變
+    pub fn set_size(&mut self, size: u32) {
+        let (least, most, _) = self.sizes();
+        let size = size.clamp(least, most);
+        match self.mode() {
+            Mode::Window => self.font_size = size,
+            Mode::Full => self.full_zoom = size,
+            Mode::Island => self.island_size = size,
+        }
+    }
+
+    /// 目前的模式的字級最小、最大，以及預設是多少
+    pub fn sizes(&self) -> (u32, u32, u32) {
+        match self.mode() {
+            Mode::Window => (MIN_FONT, MAX_FONT, FONT),
+            Mode::Full => (MIN_ZOOM, MAX_ZOOM, 100),
+            Mode::Island => (MIN_ISLAND, MAX_ISLAND, ISLAND),
+        }
+    }
+
+    /// 更新前的字級是固定的 px，換算成跟著視窗大小變的；fit 是現在的視窗會放大幾倍。
+    /// 看起來的大小不變
+    pub fn upgrade(&mut self, fit: f32) {
+        if std::mem::replace(&mut self.scaled, true) {
+            return;
+        }
+        let size = (self.font_size as f32 / fit.max(0.1)).round() as u32;
+        self.font_size = size.clamp(MIN_FONT, MAX_FONT);
+        // 以前調字級的滑桿在設定裡，搬到這個按鈕上
+        if !self.tools.iter().any(|t| t == "size") {
+            self.tools.insert(0, "size".into());
         }
     }
 
@@ -275,9 +328,9 @@ mod tests {
     #[test]
     fn older_choices_keep_their_look() {
         let read = |text: &str| -> Settings { serde_json::from_str(text).unwrap() };
-        assert_eq!(read("{}").style(), "true");
-        assert_eq!(read(r#"{"tactical":true}"#).style(), "true");
-        assert_eq!(read(r#"{"tactical":false}"#).style(), "false");
+        assert_eq!(read("{}").style(), "tactical");
+        assert_eq!(read(r#"{"tactical":true}"#).style(), "tactical");
+        assert_eq!(read(r#"{"tactical":false}"#).style(), "glass");
         let soft = read(r#"{"tactical":true,"soft":true}"#);
         assert!(soft.soft() && soft.face_name() == "tactical");
     }
@@ -291,6 +344,34 @@ mod tests {
             (s.font_size, s.lead, s.locked_backdrop),
             (MAX_FONT, -MAX_LEAD, 1.0)
         );
+    }
+
+    #[test]
+    fn older_text_sizes_look_the_same_after_updating() {
+        let mut s: Settings =
+            serde_json::from_str(r#"{"fontSize":40,"tools":["next","lead"]}"#).unwrap();
+        s.upgrade(1.25);
+        assert_eq!((s.font_size, s.scaled), (32, true));
+        assert_eq!(s.tools, ["size", "next", "lead"]);
+        // 只換算一次；之後把按鈕拿掉也不會又跑回來
+        s.tools.clear();
+        s.upgrade(2.0);
+        assert!(s.font_size == 32 && s.tools.is_empty());
+    }
+
+    #[test]
+    fn each_mode_keeps_its_own_text_size() {
+        let mut s = Settings::default();
+        s.set_size(48);
+        s.island = true;
+        s.set_size(999);
+        s.fullscreen = true;
+        s.set_size(0);
+        assert_eq!(
+            (s.font_size, s.island_size, s.full_zoom),
+            (48, MAX_ISLAND, MIN_ZOOM)
+        );
+        assert_eq!(s.size(), MIN_ZOOM);
     }
 
     #[test]

@@ -262,6 +262,10 @@ pub struct Bar {
     pub track: f32,
     pub labels: Vec<Label>,
     pub buttons: Vec<Button>,
+    /// 滑桿的範圍，和拉到哪裡，0 到 1
+    pub slider: Option<(Rect, f32)>,
+    /// 按鈕比平常大幾倍，字跟著放大；占滿大螢幕時用
+    pub grow: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1053,8 +1057,34 @@ impl Painter {
         track.w *= bar.progress;
         self.fill(&track, 1.0, p.color, shown);
 
+        let grow = bar.grow.max(1.0);
+        let style = |width: f32| {
+            let mut style = label_style(width);
+            style.size *= grow;
+            style
+        };
         for l in &bar.labels {
-            self.label(&l.text, &l.rect, l.center, [1.0; 3], l.opacity * alpha)?;
+            let clear = l.opacity * alpha;
+            self.label(&l.text, &l.rect, l.center, [1.0; 3], clear, style(l.rect.w))?;
+        }
+        if let Some((rect, at)) = bar.slider {
+            // 戰術介面是方的，其他是圓的
+            let knob = 14.0 * grow;
+            let thick = 3.0 * grow;
+            let (start, length) = (rect.x + knob / 2.0, (rect.w - knob).max(0.0));
+            let y = rect.y + (rect.h - thick) / 2.0;
+            let line = Rect::new(start, y, length, thick);
+            let round = if p.sharp { 0.0 } else { thick / 2.0 };
+            self.fill(&line, round, [1.0; 3], 0.24 * alpha);
+            let past = Rect {
+                w: length * at,
+                ..line
+            };
+            self.fill(&past, round, p.color, alpha);
+            let wide = if p.sharp { knob * 0.6 } else { knob };
+            let x = start + length * at - wide / 2.0;
+            let dot = Rect::new(x, rect.y + (rect.h - knob) / 2.0, wide, knob);
+            self.fill(&dot, if p.sharp { 0.0 } else { knob / 2.0 }, p.color, alpha);
         }
         let round = match p.sharp {
             true => 0.0,
@@ -1085,15 +1115,10 @@ impl Painter {
             } else {
                 (b.rect.h * 0.52).max(14.0)
             };
-            let gap = if b.icon.is_empty() { 0.0 } else { 6.0 };
+            let gap = if b.icon.is_empty() { 0.0 } else { 6.0 * grow };
             let mut text = Rect::default();
             if !b.label.is_empty() {
-                text.w = self
-                    .text
-                    .measure(&b.label, &label_style(f32::MAX))?
-                    .0
-                    .ceil()
-                    + 1.0;
+                text.w = self.text.measure(&b.label, &style(f32::MAX))?.0.ceil() + 1.0;
             }
             let used = icon + if text.w > 0.0 { gap + text.w } else { 0.0 };
             let x = b.rect.x + (b.rect.w - used) / 2.0;
@@ -1108,7 +1133,7 @@ impl Painter {
             }
             if text.w > 0.0 {
                 let place = Rect::new(x + icon + gap, b.rect.y, text.w, b.rect.h);
-                self.label(&b.label, &place, false, ink, clear)?;
+                self.label(&b.label, &place, false, ink, clear, style(text.w))?;
             }
         }
         Ok(())
@@ -1121,11 +1146,11 @@ impl Painter {
         center: bool,
         color: [f32; 3],
         alpha: f32,
+        style: Style,
     ) -> Result<()> {
         if text.is_empty() || rect.w <= 0.0 {
             return Ok(());
         }
-        let style = label_style(rect.w);
         let (width, height) = self.text.measure(text, &style)?;
         let layout = self.text.layout(text, &style)?;
         let x = if center {

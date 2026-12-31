@@ -92,6 +92,7 @@ fn moved(bar: &Bar, (x, y): (f32, f32), fade: f32) -> Bar {
     let mut out = bar.clone();
     let rects = out.labels.iter_mut().map(|l| &mut l.rect);
     let rects = rects.chain(out.buttons.iter_mut().map(|b| &mut b.rect));
+    let rects = rects.chain(out.slider.iter_mut().map(|s| &mut s.0));
     for r in rects.chain([&mut out.rect]) {
         r.x += x;
         r.y += y;

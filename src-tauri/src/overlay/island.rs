@@ -2,7 +2,7 @@
 
 use super::{
     geometry::{Toolbar, View, ROUND},
-    scene::{message, ripple, song, Scene},
+    scene::{message, ripple, song, Scene, LEAST, NOTE},
     soft::{self, BARS},
     tactical::Strip,
 };
@@ -20,7 +20,7 @@ const GAP: f32 = 8.0;
 const HIGH: f32 = 9.0;
 const WIDE: f32 = 24.0;
 /// 戰術介面展開時，上面那排標籤多高；斜切的角多大
-const HEAD: f32 = 17.0;
+const HEAD: f32 = 20.0;
 const CUT: f32 = 9.0;
 /// 戰術玻璃的封面：平常是左邊的小圓，展開後變大
 const THUMB: f32 = 30.0;
@@ -164,6 +164,7 @@ impl Scene {
         }
         let held = self.island.over.is_some_and(|o| now - o >= OPEN);
         let open = held && !self.settings.locked;
+        self.sizing &= open;
         let hidden = !held
             && match self.settings.island_hide.as_str() {
                 "always" => true,
@@ -200,7 +201,7 @@ impl Scene {
             trim: false,
         };
         let main = style(if rest { em * 0.72 } else { em }, self.face);
-        let small = (em * 0.68).max(11.5 * s);
+        let small = (em * NOTE).max(LEAST * s);
         let plain = Style {
             spacing: 0.0,
             ..style(small, self.face)

@@ -29,7 +29,7 @@ impl Tactical {
         if !p.full && seen > 0.0 {
             frame.push(rim(&Rect::new(0.0, 0.0, p.w, p.h), p.radius, 0.17 * seen));
         }
-        let u = if p.full { p.grow } else { 1.45 };
+        let u = if p.full { p.grow } else { 1.7 };
         let side = match (p.full, p.vertical) {
             (true, _) => p.w * 0.05,
             (_, true) => 18.0,
@@ -54,8 +54,8 @@ impl Tactical {
         let deep = 17.0 * u;
         let middle = match (p.full, p.footed, p.floor < p.h) {
             (true, ..) => p.h - p.h * 0.024 - deep / 2.0,
-            (_, true, true) => p.floor - 6.0,
-            (_, true, false) => p.floor - 11.0,
+            (_, true, true) => p.floor - 8.0,
+            (_, true, false) => p.floor - 12.0,
             (.., true) => p.floor - 4.0,
             _ => p.floor - 8.0,
         };
@@ -192,7 +192,7 @@ impl Tactical {
         let (f, seen) = (&s.frame, (s.solid / 0.5).min(1.0));
         let frame = vec![rim(&s.rim, s.radius, 0.17 * seen)];
         let (mut head, mut foot, mut time) = (Vec::new(), Vec::new(), Vec::new());
-        let small = 9.0;
+        let small = 11.0;
         let open = seen * s.open;
         let (left, right) = (f.x + 20.0, f.x + f.w - 20.0);
         let middle = s.foot - FOOT / 2.0;

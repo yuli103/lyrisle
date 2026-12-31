@@ -2183,24 +2183,126 @@ fn showcase() {
 fn buttons_act_only_when_released_on_the_same_button() {
     let bench = Bench::new();
     let mut set = settings(Layout::Classic, false);
-    set.tools.push("size".into());
+    set.tools.push("lead".into());
     let mut s = scene(set, Status::Ok, demo::lines());
     s.picture(&bench.painter.text, (900, 300), 1.0, false, START);
     let middle = |tool: Tool| {
         let r = s.toolbar.buttons.iter().find(|b| b.0 == tool).unwrap().1;
         (r.x + r.w / 2.0, r.y + r.h / 2.0)
     };
-    let (lock, next, bigger) = (middle(Tool::Lock), middle(Tool::Next), middle(Tool::Bigger));
+    let (lock, next, later) = (middle(Tool::Lock), middle(Tool::Next), middle(Tool::Later));
     assert_eq!(s.press(lock, 0.0), None);
     assert_eq!(s.release(Some(next)), None); // 滑開就是反悔
     s.press(lock, 0.0);
     assert_eq!(s.release(Some(lock)), Some("lock"));
-    // 大小按下就生效，按住會連續調整，放開就停
-    assert_eq!(s.press(bigger, 0.0), Some("bigger"));
+    // 時間按下就生效，按住會連續調整，放開就停
+    assert_eq!(s.press(later, 0.0), Some("later"));
     assert_eq!(s.repeat(0.3), None);
-    assert_eq!(s.repeat(0.43), Some("bigger"));
-    assert_eq!(s.release(Some(bigger)), None);
+    assert_eq!(s.repeat(0.43), Some("later"));
+    assert_eq!(s.release(Some(later)), None);
     assert_eq!(s.repeat(9.0), None);
+}
+
+/// 三種畫面都用同一套：按「字級」換成滑桿，拖的時候馬上變，點其他地方就換回按鈕
+#[test]
+fn the_text_size_button_turns_into_a_slider() {
+    let bench = &mut Bench::new();
+    let base = settings(Layout::Classic, false);
+    let tate = settings(Layout::Mincho, false);
+    let modes = [
+        ("window", (900, 300), base.clone()),
+        ("vertical", (340, 760), tate.clone()),
+        ("small", (210, 200), base.clone()),
+        ("narrow", (110, 420), tate),
+        (
+            "full",
+            (1920, 1080),
+            Settings {
+                fullscreen: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "island",
+            (900, 260),
+            Settings {
+                island: true,
+                ..base
+            },
+        ),
+    ];
+    for (look, soft, tactical) in [
+        ("tactical", false, true),
+        ("soft", true, true),
+        ("glass", false, false),
+    ] {
+        for (name, size, set) in &modes {
+            let set = Settings {
+                soft,
+                tactical,
+                ..set.clone()
+            };
+            let island = set.island;
+            let mut s = scene(set, Status::Ok, demo::lines());
+            let mut now = START;
+            let mut wait = |bench: &Bench, s: &mut Scene, at: (f32, f32)| {
+                for _ in 0..40 {
+                    now += 0.05;
+                    s.point(Some(at), now);
+                    s.picture(&bench.painter.text, *size, 1.0, false, now);
+                }
+                now
+            };
+            let over = (size.0 as f32 / 2.0, if island { 20.0 } else { 100.0 });
+            wait(bench, &mut s, over);
+            let find = |s: &Scene| {
+                let button = s.toolbar.buttons.iter().find(|b| b.0 == Tool::Size);
+                button.map(|b| (b.1.x + b.1.w / 2.0, b.1.y + b.1.h / 2.0))
+            };
+            let button = find(&s).unwrap_or_else(|| panic!("{look} {name} 沒有字級按鈕"));
+            let t = wait(bench, &mut s, button);
+            s.press(button, t);
+            assert_eq!(s.release(Some(button)), None);
+            wait(bench, &mut s, button);
+            let line = s.toolbar.slider.expect(name);
+            assert!(s.sizing() && s.toolbar.buttons.iter().all(|b| b.0 != Tool::Lock));
+            // 拖到兩端就是最小和最大，超出視窗也一樣
+            let y = line.y + line.h / 2.0;
+            let t = wait(bench, &mut s, (line.x + line.w / 2.0, y));
+            s.press((line.x + line.w / 2.0, y), t);
+            assert!(s.sliding());
+            let (least, most, _) = s.settings.sizes();
+            for (x, want) in [(-500.0, least), (9999.0, most)] {
+                let size = s.size_at(x).unwrap();
+                assert_eq!(size, want, "{name}");
+                s.settings.set_size(size);
+            }
+            s.settings.set_size(s.settings.sizes().2);
+            assert_eq!(s.release(Some((-500.0, y))), None);
+            let t = wait(bench, &mut s, (line.x + line.w * 0.4, y));
+            let picture = s.picture(&bench.painter.text, *size, 1.0, false, t);
+            let photo = back(*size, |_, _| [30, 36, 58]);
+            save(
+                &format!("slider-{look}-{name}"),
+                *size,
+                &bench.render(&photo, &picture),
+            );
+            // 點其他地方
+            s.press((line.x + line.w / 2.0, 0.5), t);
+            s.release(None);
+            assert!(!s.sizing(), "{name}");
+            // 滑鼠離開一陣子也會收起來
+            wait(bench, &mut s, over);
+            let button = find(&s).unwrap();
+            s.press(button, t + 100.0);
+            s.release(Some(button));
+            assert!(s.sizing());
+            s.point(None, t + 101.0);
+            assert!(s.sizing());
+            s.point(None, t + 105.0);
+            assert!(!s.sizing());
+        }
+    }
 }
 
 /// 會真的在螢幕左上角開一個小視窗幾秒鐘，所以平常不跑：

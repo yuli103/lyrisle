@@ -32,6 +32,12 @@ use windows::{
     },
 };
 
+/// 字只有四種大小：標題、分頁、內容、說明
+const TITLE: f32 = 22.0;
+const TAB: f32 = 15.0;
+const BODY: f32 = 14.0;
+const NOTE: f32 = 12.0;
+
 const WIDTH: f32 = 660.0;
 const HEIGHT: f32 = 576.0;
 /// 標題列、分頁、下緣的留白
@@ -357,7 +363,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
 
     let title = Style {
         face: fonts::title(),
-        ..plain(if look == Skin::Glass { 24.0 } else { 22.0 })
+        ..plain(TITLE)
     };
     let left = if look == Skin::Glass { 26.0 } else { 33.0 };
     let rect = Rect::new(left, 10.0, 300.0, HEAD - 14.0);
@@ -374,7 +380,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
         text,
         &mut page.frame,
         "×",
-        plain(20.0),
+        plain(TITLE),
         (rect, true),
         (WHITE, 0.8),
     )?;
@@ -409,7 +415,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
             place.x += if soft { 4.0 } else { 0.0 };
             let number = format!("{:02}", i + 1);
             let look = (front, if on { 0.7 } else { 0.4 });
-            let style = tactical::style(10.0);
+            let style = tactical::style(NOTE);
             word(text, &mut page.frame, &number, style, (place, false), look)?;
             place.x += 22.0;
         }
@@ -418,7 +424,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
             text,
             &mut page.frame,
             &t.name,
-            plain(14.5),
+            plain(TAB),
             (place, false),
             look,
         )?;
@@ -435,7 +441,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
         let to = &mut page.marks;
         let label = Style {
             wrap: CONTROL - LEFT - 10.0,
-            ..plain(14.0)
+            ..plain(BODY)
         };
         let rect = Rect::new(LEFT, y, label.wrap, HIGH);
         if !item.label.is_empty() {
@@ -459,7 +465,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                     to.push(fill(rect, round(8.0), back.0, back.1));
                     mark(to, Rect::new(rect.x, y, 4.0, ROW), row.on);
                     for (words, size, top, alpha) in
-                        [(&row.title, 14.0, 5.0, 0.95), (&row.note, 12.0, 26.0, 0.65)]
+                        [(&row.title, BODY, 5.0, 0.95), (&row.note, NOTE, 26.0, 0.65)]
                     {
                         if words.is_empty() {
                             continue;
@@ -498,7 +504,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                 for (k, choice) in choices.iter().enumerate() {
                     let w = match choice.color {
                         Some(_) => HIGH,
-                        None => text.measure(&choice.label, &plain(13.5))?.0.ceil() + 24.0,
+                        None => text.measure(&choice.label, &plain(BODY))?.0.ceil() + 24.0,
                     };
                     if x > CONTROL && x + w > CONTROL + ROOM {
                         (x, y) = (CONTROL, y + HIGH + GAP);
@@ -527,7 +533,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                         };
                         to.push(fill(rect, radius, back.0, back.1));
                         mark(to, Rect::new(x, y + HIGH - 3.0, w, 3.0), choice.on);
-                        word(text, to, &choice.label, plain(13.5), (rect, true), front)?;
+                        word(text, to, &choice.label, plain(BODY), (rect, true), front)?;
                     }
                     page.stops.push(Stop {
                         rect,
@@ -558,7 +564,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                 to.push(fill(rect, round(8.0), back.0, back.1));
                 let bar = Rect::new(rect.x, y + HIGH - 3.0, rect.w, 3.0);
                 mark(to, bar, waiting.is_some());
-                word(text, to, words, plain(13.5), (rect, true), front)?;
+                word(text, to, words, plain(BODY), (rect, true), front)?;
                 page.stops.push(Stop {
                     rect,
                     radius: round(8.0),
@@ -566,7 +572,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                 });
                 if !keys.is_empty() {
                     let off = Rect::new(rect.x + rect.w + GAP, y, HIGH, HIGH);
-                    word(text, to, "×", plain(17.0), (off, true), (WHITE, 0.7))?;
+                    word(text, to, "×", plain(TAB), (off, true), (WHITE, 0.7))?;
                     page.stops.push(Stop {
                         rect: off,
                         radius: round(8.0),
@@ -631,7 +637,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                 to.push(fill(knob, round(KNOB / 2.0), WHITE, 1.0));
                 let place = Rect::new(rect.x + rect.w + 12.0, y, VALUE, HIGH);
                 let look = (WHITE, 0.8);
-                word(text, to, value_text, plain(13.0), (place, false), look)?;
+                word(text, to, value_text, plain(BODY), (place, false), look)?;
                 page.stops.push(Stop {
                     rect,
                     radius: round(8.0),
@@ -643,7 +649,7 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
         if !item.note.is_empty() {
             let style = Style {
                 wrap: ROOM,
-                ..plain(12.0)
+                ..plain(NOTE)
             };
             let h = text.measure(&item.note, &style)?.1;
             page.marks.push(Mark::Word {
@@ -1146,7 +1152,7 @@ impl Desk {
         let page = format!("{at:02} / {of:02}");
         vec![
             pill(Rect::new(22.0, 25.0, 4.0, 20.0), 2.0, GOLD, 1.0),
-            tactical::word(page, 10.0, (WIDTH - 98.0, 26.0), WHITE, 0.6),
+            tactical::word(page, NOTE, (WIDTH - 102.0, 24.0), WHITE, 0.6),
         ]
     }
 
@@ -1169,7 +1175,13 @@ impl Desk {
         }));
         let (at, of) = (self.tab + 1, self.view.tabs.len());
         let page = format!("{at:02} / {of:02}");
-        marks.push(tactical::word(page, 10.0, (WIDTH - 98.0, 26.0), WHITE, 0.6));
+        marks.push(tactical::word(
+            page,
+            NOTE,
+            (WIDTH - 102.0, 24.0),
+            WHITE,
+            0.6,
+        ));
         // 換頁時新的編號慢慢出現
         let k = match self.turned == 0.0 {
             true => 1.0,

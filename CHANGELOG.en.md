@@ -2,6 +2,15 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
+## Unreleased
+
+- Text size is now set right on the lyrics. The window, full screen, and the island each have a text size button that turns the row of buttons into a slider, with changes shown as you drag. Each one remembers its own size. The three size sliders in Settings are gone; `Ctrl+Alt+=` and `Ctrl+Alt+-` work as before.
+- Text in the small window grows and shrinks with the window. The first time you open this version, it looks the same size as before.
+- Translations and romanization now use the same size everywhere, small labels such as NOW PLAYING are larger, and the full-screen buttons grow with the screen.
+- Settings went from five pages to four. The lyrics and window styles are now one Style option, and you can still pick them separately under More settings. The three color sliders appear only after you choose Custom. Shortcuts moved to General, under More settings. Everything you changed before is kept.
+- Changing, searching again, and finding or importing lyrics in the tray menu are now one Change lyrics window. The button on the lyrics still moves to the next match with one click.
+- When a vertical window gets narrow, its buttons wrap into several rows instead of disappearing.
+
 ## 2.3.0
 
 - The Settings window is simpler. Each page lists the common settings first and keeps the rest under More settings, with shorter notes. Window and About are now one page called General, and the two cover switches are now one Album cover setting under Appearance. Every setting is still there and keeps its value.

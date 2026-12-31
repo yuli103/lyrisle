@@ -193,8 +193,8 @@ fn menu(s: &Settings, status: &Report, taken: &[&str], visible: bool, screens: b
     } else {
         ["顯示歌詞", "Show lyrics", "歌詞を表示"]
     };
-    let next = say!(
-        "換一份歌詞{}",
+    let lyrics = say!(
+        "換歌詞{}",
         "Change lyrics{}",
         "歌詞を変更{}",
         version_label(status)
@@ -214,26 +214,8 @@ fn menu(s: &Settings, status: &Report, taken: &[&str], visible: bool, screens: b
             keyed("visible", show),
             Row {
                 line: true,
-                off: status.count == 0,
-                ..row("nextVersion", &next)
-            },
-            Row {
                 off: status.song.is_none(),
-                ..row(
-                    "reload",
-                    tr(["重新搜尋歌詞", "Search again", "歌詞を再検索"]),
-                )
-            },
-            Row {
-                off: status.song.is_none(),
-                ..row(
-                    "findLyrics",
-                    tr([
-                        "手動搜尋或匯入歌詞",
-                        "Find or import lyrics",
-                        "歌詞を探す／読み込む",
-                    ]),
-                )
+                ..row("findLyrics", &lyrics)
             },
             Row {
                 line: true,

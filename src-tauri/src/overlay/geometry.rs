@@ -3,7 +3,7 @@
 use crate::{
     hotkeys,
     render::{lang::tr, painter::Rect, say},
-    settings::Settings,
+    settings::{Layout, Settings},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,8 +28,10 @@ pub struct View {
 /// 工具列上的按鈕，依出現的順序
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
-    Smaller,
-    Bigger,
+    /// 調字級：按下去換成滑桿
+    Size,
+    /// 滑桿本身。不在按鈕裡，只用來記住正在拖
+    Slider,
     Later,
     Earlier,
     Font,
@@ -50,8 +52,8 @@ pub enum Tool {
 impl Tool {
     pub fn command(self) -> &'static str {
         match self {
-            Tool::Smaller => "smaller",
-            Tool::Bigger => "bigger",
+            // 在 Scene 裡處理，不用通知外面
+            Tool::Size | Tool::Slider => "",
             Tool::Later => "later",
             Tool::Earlier => "earlier",
             Tool::Font => "nextFont",
@@ -67,10 +69,7 @@ impl Tool {
 
     /// 按住會連續調整
     pub fn repeats(self) -> bool {
-        matches!(
-            self,
-            Tool::Smaller | Tool::Bigger | Tool::Later | Tool::Earlier
-        )
+        matches!(self, Tool::Later | Tool::Earlier)
     }
 
     /// 滑鼠停在按鈕上的說明，快捷鍵照設定寫；關掉的就不寫
@@ -104,16 +103,12 @@ impl Tool {
 
     fn words(self) -> &'static str {
         match self {
-            Tool::Smaller => tr([
-                "字縮小，按住可連續調整",
-                "Smaller text. Hold to keep going",
-                "文字を小さく。押し続けると連続で変わります",
+            Tool::Size => tr([
+                "字級：按一下，拉滑桿調整",
+                "Text size: click, then drag the slider",
+                "文字サイズ：クリックしてスライダーで調整",
             ]),
-            Tool::Bigger => tr([
-                "字放大，按住可連續調整",
-                "Larger text. Hold to keep going",
-                "文字を大きく。押し続けると連続で変わります",
-            ]),
+            Tool::Slider => "",
             Tool::Later => tr([
                 "歌詞延後，按住可連續調整",
                 "Lyrics later. Hold to keep going",
@@ -157,12 +152,10 @@ impl Tool {
     /// 圖示來自 Lucide（https://lucide.dev，ISC 授權）
     pub fn icon(self) -> &'static str {
         match self {
-            Tool::Smaller => {
-                r#"<path d="m14 12 4 4 4-4"/><path d="M18 16V7"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/>"#
+            Tool::Size => {
+                r#"<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5 2.5 0 0 1 5 0V16"/><path d="M4.5 13h6"/><path d="m3 16 4.5-9 4.5 9"/>"#
             }
-            Tool::Bigger => {
-                r#"<path d="m14 11 4-4 4 4"/><path d="M18 16V7"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/>"#
-            }
+            Tool::Slider => "",
             Tool::Later => r#"<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>"#,
             Tool::Earlier => r#"<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>"#,
             Tool::Font => {
@@ -204,6 +197,8 @@ impl Tool {
 pub struct Values {
     /// 小視窗和靈動島要放哪些按鈕；占滿螢幕時全部都放
     pub tools: Vec<String>,
+    /// 正在調字級，整排按鈕換成滑桿
+    pub sizing: bool,
     pub size: String,
     pub lead: String,
     pub font: String,
@@ -219,20 +214,48 @@ pub struct Toolbar {
     pub values: Vec<(String, Rect)>,
     /// 歌名的位置，也可以抓著拖曳；放不下就沒有
     pub song: Option<Rect>,
+    /// 調字級的滑桿，可以按的範圍
+    pub slider: Option<Rect>,
 }
 
 impl Toolbar {
-    pub fn shift(&mut self, dx: f32, dy: f32) {
+    fn rects(&mut self) -> impl Iterator<Item = &mut Rect> {
         let buttons = self.buttons.iter_mut().map(|b| &mut b.1);
         let values = self.values.iter_mut().map(|v| &mut v.1);
-        for r in buttons
-            .chain(values)
-            .chain(&mut self.song)
-            .chain([&mut self.rect])
-        {
+        let others = self.song.iter_mut().chain(&mut self.slider);
+        buttons.chain(values).chain(others).chain([&mut self.rect])
+    }
+
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        for r in self.rects() {
             r.x += dx;
             r.y += dy;
         }
+    }
+
+    /// 連位置一起放大
+    fn enlarge(&mut self, k: f32) {
+        for r in self.rects() {
+            *r = Rect::new(r.x * k, r.y * k, r.w * k, r.h * k);
+        }
+    }
+
+    /// 在 area 裡放滑桿。左邊留著按鈕，再按一次就收起來；太窄時都給滑桿
+    fn slide(&mut self, area: Rect, button: f32, size: &str) {
+        let y = area.y + (area.h - button) / 2.0;
+        let (mut x, mut end) = (area.x, area.x + area.w);
+        if area.w >= 120.0 {
+            let rect = Rect::new(x, y, button, button);
+            self.buttons.push((Tool::Size, rect, String::new()));
+            x += button + 6.0;
+        }
+        if area.w >= 170.0 {
+            end -= 44.0;
+            let rect = Rect::new(end, y, 44.0, button);
+            self.values.push((size.into(), rect));
+            end -= 6.0;
+        }
+        self.slider = Some(Rect::new(x, y, end - x, button));
     }
 
     /// 從 from 變成現在的樣子，走了 k。同一個按鈕滑過去，新的從小變大
@@ -267,9 +290,41 @@ impl Toolbar {
     pub fn like(&self, other: &Self) -> bool {
         let sizes = |t: &Self| {
             let buttons = t.buttons.iter().map(|b| (b.0, b.1.w));
-            buttons.collect::<Vec<_>>()
+            (t.slider.is_some(), buttons.collect::<Vec<_>>())
         };
         sizes(self) == sizes(other) && (self.rect.w - other.rect.w).abs() < 0.5
+    }
+}
+
+/// 工具列上的一個東西和它的寬度
+#[derive(Clone)]
+enum Part {
+    Button(Tool, f32, String),
+    Value(String, f32),
+}
+
+/// 靠在一起、不能拆開換行的按鈕
+#[derive(Clone)]
+struct Group {
+    /// 放不下時從數字大的開始拿掉，0 一定留著
+    rank: u8,
+    parts: Vec<Part>,
+}
+
+impl Group {
+    fn width(&self) -> f32 {
+        let width = |p: &Part| match p {
+            Part::Button(_, w, _) | Part::Value(_, w) => *w,
+        };
+        self.parts.iter().map(width).sum()
+    }
+
+    fn wordy(&self) -> bool {
+        let word = |p: &Part| match p {
+            Part::Button(_, _, text) => !text.is_empty(),
+            Part::Value(..) => true,
+        };
+        self.parts.iter().any(word)
     }
 }
 
@@ -290,6 +345,18 @@ pub const LOW: f32 = 70.0;
 /// 浮動的工具列：圓角、離螢幕下緣多遠
 pub const ROUND: f32 = 18.0;
 const FLOAT: f32 = 22.0;
+
+/// 這個大小的小視窗，字會放大幾倍
+pub fn fit(w: f32, h: f32, layout: Layout) -> f32 {
+    let vertical = layout == Layout::Mincho;
+    let view = View {
+        w,
+        h,
+        vertical,
+        ..Default::default()
+    };
+    view.fit()
+}
 
 impl View {
     /// 只剩一兩行高，或直式的小視窗：滑鼠移上去才出現工具列
@@ -351,6 +418,32 @@ impl View {
             (self.w.min(self.h) / 480.0).max(1.0)
         } else {
             1.0
+        }
+    }
+
+    /// 小視窗的字跟著視窗放大幾倍。預設的大小是 1；拉寬比拉高容易，
+    /// 所以兩邊一起看，但不會大到一行放不下幾個字，或只剩一兩句
+    pub fn fit(&self) -> f32 {
+        if self.full || self.island {
+            return 1.0;
+        }
+        // along 是一行的方向，across 是換句的方向
+        let (along, across) = match self.vertical {
+            true => (self.h / 760.0, self.w / 340.0),
+            false => (self.w / 900.0, self.h / 300.0),
+        };
+        (along * across.max(1.0))
+            .sqrt()
+            .min(along * 1.6)
+            .min((across * 1.2).max(1.0))
+            .max(0.5)
+    }
+
+    /// 占滿螢幕時，工具列放大幾倍
+    pub fn bar_grow(&self) -> f32 {
+        match self.full {
+            true => (self.w.min(self.h) / 800.0).clamp(1.0, 2.0),
+            false => 1.0,
         }
     }
 
@@ -435,10 +528,16 @@ impl View {
             return self.inset(self.h * 0.08, self.w * 0.06, self.h * 0.08);
         }
         if self.vertical {
+            // 讓開上面那排標籤，和標籤下面指著目前這句的記號
+            let top = match (self.headed(), self.soft) {
+                (true, true) => 38.0,
+                (true, _) => 32.0,
+                _ => 26.0,
+            };
             return if self.small() {
                 self.inset(10.0, 8.0, 10.0)
             } else {
-                self.inset(26.0, 18.0, 20.0)
+                self.inset(top, 18.0, 20.0)
             };
         }
         let (edge, side) = if self.h <= 100.0 {
@@ -456,13 +555,13 @@ impl View {
             (true, false) => 50.0,
         };
         let top = match (self.headed(), self.soft) {
-            (true, true) => 32.0,
-            (true, _) => 24.0,
+            (true, true) => 35.0,
+            (true, _) => 27.0,
             _ => edge,
         };
         // 字不能碰到時間軸
         let foot = match self.strips && self.h >= LOW {
-            true if self.footed() => 12.0,
+            true if self.footed() => 18.0,
             true => 9.0,
             false => 0.0,
         };
@@ -534,138 +633,86 @@ impl View {
         self.w > 320.0
     }
 
-    /// 縮小時先收歌名和按鈕大小，再收數字
     pub fn toolbar(&self, values: &Values, measure: &dyn Fn(&str) -> f32) -> Toolbar {
+        // 螢幕大時，當成小一點的螢幕排好，再整組放大
+        let grow = self.bar_grow();
+        let small = View {
+            w: self.w / grow,
+            h: self.h / grow,
+            ..*self
+        };
+        let mut out = small.controls(values, measure);
+        out.enlarge(grow);
+        if let Some(rect) = self.fold_button() {
+            let (open, above) = (self.side, self.above());
+            out.buttons
+                .push((Tool::Fold { open, above }, rect, String::new()));
+        }
+        out
+    }
+
+    /// 放不下時先收字和數字，再從不常用的按鈕開始拿掉
+    fn controls(&self, values: &Values, measure: &dyn Fn(&str) -> f32) -> Toolbar {
         // 占滿螢幕時夠寬，直式也用橫的工具列
         let (w, v) = (self.w, self.vertical && !self.full);
         // 占滿螢幕和靈動島的工具列是一條和按鈕一樣寬的小條
         let float = self.full || self.island;
         let button = if self.tight() { 28.0 } else { 36.0 };
-        let show_values = w > if v { 320.0 } else { 360.0 };
-        let icon = button * 0.52;
-        let labelled = |text: &str| match text {
-            "" => button,
-            text => (icon + 6.0 + measure(text).ceil() + 17.0).max(button),
+        let gap = match (v, w) {
+            (false, _) if w <= 240.0 => 2.0,
+            (true, _) => 4.0,
+            _ if w <= 480.0 => 4.0,
+            _ => 10.0,
         };
-        let font = if w > 560.0 { values.font.as_str() } else { "" };
-        let version = if w > 360.0 {
-            values.version.as_str()
-        } else {
-            ""
-        };
-
-        enum Part<'a> {
-            Button(Tool, f32, &'a str),
-            Value(&'a str, f32),
-        }
-        let pair = |a, value: &'static str, b| (a, value, b);
-        let group = |(a, kind, b): (Tool, &str, Tool)| {
-            let (text, least) = match kind {
-                "size" => (&values.size, 26.0),
-                _ => (&values.lead, 56.0),
-            };
-            let mut parts = vec![Part::Button(a, button, "")];
-            if show_values {
-                parts.push(Part::Value(text, (measure(text).ceil() + 6.0).max(least)));
-            }
-            parts.push(Part::Button(b, button, ""));
-            parts
-        };
-        let has = |name: &str| self.full || values.tools.iter().any(|t| t == name);
-        // 橫的小視窗永遠一行，放不下時從數字大的開始拿掉，鎖定（0）一定留著
-        let line = !v && !float;
-        let mut groups: Vec<(u8, Vec<Part>)> = Vec::new();
-        if !self.island && has("size") {
-            groups.push((1, group(pair(Tool::Smaller, "size", Tool::Bigger))));
-        }
-        if has("lead") {
-            groups.push((2, group(pair(Tool::Later, "lead", Tool::Earlier))));
-        }
-        if !self.island && has("font") {
-            groups.push((4, vec![Part::Button(Tool::Font, labelled(font), font)]));
-        }
-        if has("next") {
-            let part = Part::Button(Tool::Next, labelled(version), version);
-            groups.push((3, vec![part]));
-        }
-        let single = |tool| vec![Part::Button(tool, button, "")];
-        if line && has("settings") {
-            groups.push((6, single(Tool::Settings)));
-        }
-        if line && has("island") {
-            groups.push((7, single(Tool::Island)));
-        }
-        let wide = !self.full && has("fullscreen") && (v || line || w > 530.0);
-        if wide {
-            groups.push((5, single(Tool::Fullscreen)));
-        }
-        groups.push((0, single(if self.full { Tool::Exit } else { Tool::Lock })));
-        // 靈動島上的這個是回去的路，不能拿掉
-        if self.island {
-            groups.push((0, single(Tool::Undock)));
-        }
-        let width = |g: &Vec<Part>| -> f32 {
-            g.iter()
-                .map(|p| match p {
-                    Part::Button(_, w, _) | Part::Value(_, w) => *w,
-                })
-                .sum()
-        };
-
-        let gap = if v || w <= 480.0 { 4.0 } else { 10.0 };
         let (left, right) = match (v, w) {
+            _ if float => (10.0, 10.0),
             (true, _) => (12.0, 12.0),
             (_, w) if w <= 360.0 => (6.0, 22.0),
             (_, w) if w <= 480.0 => (10.0, 22.0),
             _ => (16.0, 30.0),
         };
-        let (left, right) = if float { (10.0, 10.0) } else { (left, right) };
-        let room = w - left - right;
-        if line {
+        let title = match values.song.as_str() {
+            "" => 0.0,
+            song => (measure(song).ceil() + 4.0).min(w * 0.3) + 16.0,
+        };
+        let room = match (float, v) {
+            (true, _) => w * 0.92 - left - right - title,
             // 歌名也要留一點位置
-            let room = room - if w > 480.0 { 60.0 } else { 0.0 };
-            loop {
-                let used: f32 = groups.iter().map(|g| width(&g.1) + gap).sum::<f32>() - gap;
-                let last = groups.iter().map(|g| g.0).max().unwrap_or(0);
-                if used <= room || last == 0 {
-                    break;
-                }
-                groups.retain(|g| g.0 != last);
-            }
-        }
-        // 直式放不下時換行，橫式永遠一行
-        let mut rows: Vec<(Vec<Vec<Part>>, f32)> = Vec::new();
-        for (_, g) in groups {
-            let need = width(&g);
-            match rows.last_mut() {
-                Some((row, used)) if !v || *used + gap + need <= room => {
-                    row.push(g);
-                    *used += gap + need;
-                }
-                _ => rows.push((vec![g], need)),
-            }
-        }
+            (_, false) if w > 480.0 => w - left - right - 60.0,
+            _ => w - left - right,
+        };
+        // 直式可以換行，但不能蓋住太多歌詞
+        let most = match (v, self.small(), self.tight()) {
+            (false, ..) => 1,
+            (_, true, _) => (((self.h - 16.0) * 0.75 / (button + gap)) as usize).max(1),
+            (_, _, true) => 2,
+            _ => 1,
+        };
 
-        // 不能因此多出一排或擠掉歌名，放不下就算了；系統匣也能打開設定
-        if let Some((row, used)) = rows.last_mut() {
-            for (tool, name, least) in [
-                (Tool::Settings, "settings", 620.0),
-                (Tool::Island, "island", 680.0),
-            ] {
-                let fits = match v {
-                    true => *used + gap + button <= room,
-                    false => w > least,
-                };
-                if line || !has(name) || !fits || self.island && tool == Tool::Island {
-                    continue;
+        let mut groups = self.groups(values, measure, button, true);
+        let rows = loop {
+            let mut rows: Vec<(Vec<Group>, f32)> = Vec::new();
+            for g in &groups {
+                match rows.last_mut() {
+                    Some((row, used)) if !v || *used + gap + g.width() <= room => {
+                        *used += gap + g.width();
+                        row.push(g.clone());
+                    }
+                    _ => rows.push((vec![g.clone()], g.width())),
                 }
-                // 排在全螢幕、鎖定和回到小視窗的前面
-                let last = 1 + wide as usize + self.island as usize;
-                let at = row.len().saturating_sub(last);
-                row.insert(at, vec![Part::Button(tool, button, "")]);
-                *used += gap + button;
             }
-        }
+            if rows.len() <= most && rows.iter().all(|r| r.1 <= room) {
+                break rows;
+            }
+            let last = groups.iter().map(|g| g.rank).max().unwrap_or(0);
+            if groups.iter().any(|g| g.wordy()) {
+                groups = self.groups(values, measure, button, false);
+            } else if last > 0 {
+                groups.retain(|g| g.rank != last);
+            } else {
+                break rows;
+            }
+        };
 
         let mut out = Toolbar::default();
         let (above, below) = match (v, self.tight()) {
@@ -676,27 +723,32 @@ impl View {
         };
         let song_row = v && !self.small();
         let lines = rows.len() as f32;
-        let height = above
-            + below
-            + lines * button
-            + (lines - 1.0) * gap
-            + if song_row { 32.0 + gap } else { 0.0 };
+        let deep = lines * button + (lines - 1.0) * gap;
+        let height = above + below + deep + if song_row { 32.0 + gap } else { 0.0 };
         out.rect = Rect::new(0.0, self.h - height, w, height);
-        let title = match values.song.as_str() {
-            "" => 0.0,
-            song => (measure(song).ceil() + 4.0).min(w * 0.3) + 16.0,
-        };
         if float {
             let used = rows.first().map_or(0.0, |r| r.1);
-            let wide = left + title + used + right;
+            // 拉滑桿要夠長
+            let least = if values.sizing { 300.0 } else { 0.0 };
+            let wide = (left + title + used + right).max(least);
             let y = self.h - height - if self.full { FLOAT } else { 0.0 };
             out.rect = Rect::new((w - wide) / 2.0, y, wide, height);
         }
         let mut y = out.rect.y + above;
         if song_row {
-            out.song = Some(Rect::new(left, y, room, 32.0));
+            out.song = Some(Rect::new(left, y, w - left - right, 32.0));
             y += 32.0 + gap;
         }
+        if values.sizing {
+            let wide = (out.rect.w - left - right).min(560.0);
+            let x = match float {
+                true => out.rect.x + left,
+                false => left + (w - left - right - wide) / 2.0,
+            };
+            out.slide(Rect::new(x, y, wide, deep), button, &values.size);
+            return out;
+        }
+        let room = w - left - right;
         for (row, used) in rows {
             let spare = room - used;
             let mut x = left + (spare / 2.0).max(0.0);
@@ -711,16 +763,14 @@ impl View {
                 x = left + spare.max(0.0);
             }
             for g in row {
-                for part in g {
+                for part in g.parts {
                     match part {
                         Part::Button(tool, w, text) => {
-                            let r = Rect::new(x, y, w, button);
-                            out.buttons.push((tool, r, text.to_string()));
+                            out.buttons.push((tool, Rect::new(x, y, w, button), text));
                             x += w;
                         }
                         Part::Value(text, w) => {
-                            out.values
-                                .push((text.to_string(), Rect::new(x, y, w, button)));
+                            out.values.push((text, Rect::new(x, y, w, button)));
                             x += w;
                         }
                     }
@@ -729,12 +779,58 @@ impl View {
             }
             y += button + gap;
         }
-        if let Some(rect) = self.fold_button() {
-            let (open, above) = (self.side, self.above());
-            out.buttons
-                .push((Tool::Fold { open, above }, rect, String::new()));
-        }
         out
+    }
+
+    /// 要放的按鈕，照出現的順序。words：旁邊有沒有寫字和數字
+    fn groups(
+        &self,
+        values: &Values,
+        measure: &dyn Fn(&str) -> f32,
+        button: f32,
+        words: bool,
+    ) -> Vec<Group> {
+        let (w, v) = (self.w, self.vertical && !self.full);
+        let text = |on: bool, text: &str| match on && words {
+            true => text.to_string(),
+            false => String::new(),
+        };
+        let labelled = |tool, text: String| {
+            let wide = match text.as_str() {
+                "" => button,
+                text => (button * 0.52 + 6.0 + measure(text).ceil() + 17.0).max(button),
+            };
+            vec![Part::Button(tool, wide, text)]
+        };
+        let single = |tool| labelled(tool, String::new());
+        let has = |name: &str| self.full || values.tools.iter().any(|t| t == name);
+        let mut groups = Vec::new();
+        let mut add = |on: bool, rank: u8, parts: Vec<Part>| {
+            if on {
+                groups.push(Group { rank, parts });
+            }
+        };
+        add(has("size"), 1, single(Tool::Size));
+        let mut lead = single(Tool::Later);
+        if words && w > if v { 320.0 } else { 360.0 } {
+            let wide = (measure(&values.lead).ceil() + 6.0).max(56.0);
+            lead.push(Part::Value(values.lead.clone(), wide));
+        }
+        lead.extend(single(Tool::Earlier));
+        add(has("lead"), 2, lead);
+        let font = text(w > 560.0, &values.font);
+        add(!self.island && has("font"), 4, labelled(Tool::Font, font));
+        let version = text(w > 360.0, &values.version);
+        add(has("next"), 3, labelled(Tool::Next, version));
+        add(has("settings"), 6, single(Tool::Settings));
+        // 已經在靈動島上時，換成下面那個回去的
+        add(!self.island && has("island"), 7, single(Tool::Island));
+        add(!self.full && has("fullscreen"), 5, single(Tool::Fullscreen));
+        // 這兩個是回去的路，不能拿掉
+        add(self.full, 0, single(Tool::Exit));
+        add(!self.full, 0, single(Tool::Lock));
+        add(self.island, 0, single(Tool::Undock));
+        groups
     }
 
     /// 收放封面的按鈕，放在封面和歌詞之間；收起時靠在邊緣
@@ -796,7 +892,8 @@ mod tests {
                 .chain(&["fullscreen"])
                 .map(|t| t.to_string())
                 .collect(),
-            size: "96".into(),
+            sizing: false,
+            size: "300%".into(),
             lead: "提前 10.0s".into(),
             font: "黑體".into(),
             version: "8/8".into(),
@@ -859,11 +956,11 @@ mod tests {
         };
         let usual = &crate::settings::Settings::default().tools;
         use Tool::*;
-        // 預設的 5 個在最窄的小視窗也放得下
+        // 預設的 6 個在最窄的小視窗也放得下
         for w in [210.0, 300.0, 370.0, 500.0, 900.0] {
             assert_eq!(
                 tools(View { w, ..base }, usual),
-                [Next, Settings, Island, Fullscreen, Lock],
+                [Size, Next, Settings, Island, Fullscreen, Lock],
                 "{w}"
             );
         }
@@ -874,7 +971,7 @@ mod tests {
         };
         assert_eq!(
             tools(island, usual),
-            [Next, Settings, Fullscreen, Lock, Undock]
+            [Size, Next, Settings, Fullscreen, Lock, Undock]
         );
         let tate = View {
             w: 300.0,
@@ -884,13 +981,13 @@ mod tests {
         };
         assert_eq!(
             tools(tate, usual),
-            [Next, Settings, Island, Fullscreen, Lock]
+            [Size, Next, Settings, Island, Fullscreen, Lock]
         );
         // 全部拿掉還是回得去、鎖得住
         assert_eq!(tools(View { w: 900.0, ..base }, &[]), [Lock]);
         assert_eq!(tools(island, &[]), [Lock, Undock]);
         let sizes = tools(View { w: 900.0, ..base }, &["size".into()]);
-        assert_eq!(sizes, [Smaller, Bigger, Lock]);
+        assert_eq!(sizes, [Size, Lock]);
         // 占滿螢幕時不受影響
         let full = View {
             w: 1920.0,
@@ -899,7 +996,72 @@ mod tests {
             ..base
         };
         assert_eq!(tools(full, &[]), tools(full, usual));
-        assert!(tools(full, &[]).contains(&Bigger));
+        assert!(tools(full, &[]).contains(&Size));
+    }
+
+    #[test]
+    fn the_size_slider_covers_the_buttons_on_every_screen() {
+        let bars = |view: View| {
+            let bar = |sizing| {
+                let values = Values { sizing, ..values() };
+                view.toolbar(&values, &measure)
+            };
+            (bar(false), bar(true))
+        };
+        let views = (96..2000).step_by(7).flat_map(|w| {
+            let view = |vertical, full, island, h| View {
+                w: w as f32,
+                h,
+                vertical,
+                full,
+                island,
+                unlocked: true,
+                ..Default::default()
+            };
+            [
+                (w >= 210).then_some(view(false, false, false, 44.0)),
+                (w >= 210).then_some(view(false, false, false, 300.0)),
+                Some(view(true, false, false, 160.0)),
+                Some(view(true, false, false, 700.0)),
+                (w >= 800).then_some(view(false, true, false, 1080.0)),
+                (w >= 420).then_some(view(false, false, true, 200.0)),
+            ]
+        });
+        for view in views.flatten() {
+            let (usual, sizing) = bars(view);
+            let line = sizing.slider.unwrap();
+            assert!(
+                usual.slider.is_none() && line.w >= 60.0,
+                "{view:?} {line:?}"
+            );
+            // 高度不變，歌詞才不會跳
+            assert!((usual.rect.h - sizing.rect.h).abs() < 0.01, "{view:?}");
+            let r = sizing.rect;
+            assert!(line.x >= r.x && line.x + line.w <= r.x + r.w + 0.01);
+            assert!(line.y >= r.y && line.y + line.h <= r.y + r.h);
+            assert!(r.x >= -0.01 && r.x + r.w <= view.w + 0.01, "{view:?} {r:?}");
+            for (tool, r, _) in &sizing.buttons {
+                assert!(matches!(tool, Tool::Size | Tool::Fold { .. }), "{tool:?}");
+                assert!(apart(r, &line));
+            }
+            assert!(sizing.values.iter().all(|v| apart(&v.1, &line)));
+        }
+    }
+
+    #[test]
+    fn text_follows_the_window_but_keeps_its_default_size() {
+        let wide = |w, h| fit(w, h, Layout::Classic);
+        assert_eq!(wide(900.0, 300.0), 1.0);
+        assert_eq!(fit(340.0, 760.0, Layout::Mincho), 1.0);
+        assert!(wide(1800.0, 600.0) > 1.8 && wide(450.0, 150.0) < 0.75);
+        // 只拉寬或只拉高時變得比較少，矮的視窗也不會被字塞滿
+        assert!(wide(1800.0, 300.0) <= 1.2 && wide(900.0, 600.0) <= 1.5);
+        let mut last = wide(210.0, 300.0);
+        for w in (210..2600).step_by(10) {
+            let now = wide(w as f32, 300.0);
+            assert!(now >= last && now - last < 0.05, "{w} 要平順地變大");
+            last = now;
+        }
     }
 
     fn apart(a: &Rect, b: &Rect) -> bool {

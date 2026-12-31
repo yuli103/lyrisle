@@ -175,15 +175,17 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
         "earlier" => state.tell(Event::Lead(Some(0.1))),
         "later" => state.tell(Event::Lead(Some(-0.1))),
         "resetLead" => state.tell(Event::Lead(None)),
-        "bigger" => drop(update(app, |s| match s.mode() {
-            Mode::Full => s.full_zoom = (s.full_zoom + 10).min(settings::MAX_ZOOM),
-            Mode::Island => s.island_size = (s.island_size + 1).min(settings::MAX_ISLAND),
-            Mode::Window => s.font_size = (s.font_size + 2).min(settings::MAX_FONT),
-        })),
-        "smaller" => drop(update(app, |s| match s.mode() {
-            Mode::Full => s.full_zoom = (s.full_zoom - 10).max(settings::MIN_ZOOM),
-            Mode::Island => s.island_size = (s.island_size - 1).max(settings::MIN_ISLAND),
-            Mode::Window => s.font_size = (s.font_size - 2).max(settings::MIN_FONT),
+        "bigger" | "smaller" => drop(update(app, |s| {
+            let step = match s.mode() {
+                Mode::Full => 10,
+                Mode::Island => 1,
+                Mode::Window => 2,
+            };
+            let size = s.size();
+            s.set_size(match name {
+                "bigger" => size + step,
+                _ => size.saturating_sub(step),
+            });
         })),
         "nextFont" => drop(update(app, |s| {
             let fonts = preferences::FONTS;
@@ -366,6 +368,16 @@ pub fn run() {
             let (overlay, events) = mpsc::channel();
             let window = create_window(&handle, overlay.clone())?;
             window.place(settings.layout, settings.bounds())?;
+            if first {
+                settings.scaled = true;
+            } else if let Some(now) = window.bounds() {
+                let scale = window.scale();
+                settings.upgrade(overlay::fit(
+                    now.width as f32 / scale,
+                    now.height as f32 / scale,
+                    settings.layout,
+                ));
+            }
             window.set_snappable(true);
             window.set_topmost(settings.always_on_top);
             window.set_click_through(settings.locked);

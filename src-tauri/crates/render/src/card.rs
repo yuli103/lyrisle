@@ -179,7 +179,7 @@ fn arrange(view: &View, text: &Rasterizer, scale: f32) -> Result<Page> {
     y += h + if view.hero { 10.0 } else { 4.0 };
 
     // 小字會隨下載進度改變，高度固定一行以上，卡片才不會跳動
-    let style = plain(13.5, room, view.hero, scale);
+    let style = plain(14.0, room, view.hero, scale);
     let (w, h) = measure(
         if view.note.is_empty() {
             " "
@@ -280,7 +280,7 @@ fn label(page: &Page, m: &Moment) -> Sheet {
         opacity: m.card,
         marks: vec![
             pill(Rect::new(PAD, 16.5, 16.0, 3.0), 1.5, GOLD, 1.0),
-            word("LYRISLE".into(), 8.5, (PAD + 22.0, 10.0), WHITE, 0.6),
+            word("LYRISLE".into(), 11.0, (PAD + 22.0, 8.0), WHITE, 0.6),
         ],
         ..Default::default()
     }
@@ -290,7 +290,7 @@ fn label(page: &Page, m: &Moment) -> Sheet {
 fn plate(view: &View, page: &Page, m: &Moment) -> Sheet {
     let (w, h) = page.size;
     let mut marks = tactical::plate(w, h);
-    marks.push(word("LYRISLE".into(), 8.5, (PAD, 10.0), WHITE, 0.6));
+    marks.push(word("LYRISLE".into(), 11.0, (PAD, 8.0), WHITE, 0.6));
     let band = Rect::new(w - PAD - 60.0, 12.0, 60.0, 6.0);
     stripes(&mut marks, band, SIGNAL, 0.9);
     if view.progress.is_some() {
@@ -403,6 +403,8 @@ fn compose(view: &View, page: &Page, m: &Moment) -> Picture {
             opacity: m.page,
             progress: view.progress.map_or(0.0, |_| m.progress),
             labels: Vec::<Label>::new(),
+            slider: None,
+            grow: 1.0,
             buttons: buttons
                 .map(|(i, ((id, label), rect))| Button {
                     icon: "",

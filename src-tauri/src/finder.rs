@@ -1,4 +1,4 @@
-//! 「找歌詞」視窗：手動搜尋 LRCLIB，或匯入自己的 LRC 檔。
+//! 「換歌詞」視窗：換下一份、手動搜尋 LRCLIB，或匯入自己的 LRC 檔。
 //! 視窗本身在 render/panel.rs，搜尋和讀檔在 crates/lyrics；選好的歌詞交給畫面的執行緒記住。
 
 use crate::{
@@ -167,6 +167,7 @@ fn act(app: &AppHandle, id: &str) {
         _ => match id {
             "search" => search(app),
             "import" => import(app),
+            "nextVersion" | "reload" => crate::run_command(app, id),
             "automatic" => {
                 let mut search = lock(&state.finder.search);
                 search.import = None;
@@ -380,7 +381,51 @@ fn view(search: &Search, report: &Report) -> View {
             )
         })
     };
+    let which = match (report.count, report.index) {
+        (0, _) => tr([
+            "還沒有找到歌詞。",
+            "No lyrics yet.",
+            "まだ歌詞がありません。",
+        ])
+        .into(),
+        (n, Some(i)) if i < n => say!(
+            "自動找到 {n} 份，現在是第 {} 份。會記住你選的。",
+            "Showing {} of {n}. Your choice is remembered.",
+            "{n} 件のうち {} 件目です。選んだものは記憶します。",
+            i + 1
+        ),
+        (n, _) if report.own => say!(
+            "自動找到 {n} 份，現在用的是你自己選的。",
+            "{n} found automatically. Showing the one you chose.",
+            "自動で {n} 件見つかりました。今は自分で選んだものです。"
+        ),
+        (n, _) => say!(
+            "自動找到 {n} 份，現在都沒有顯示。",
+            "{n} found, none shown right now.",
+            "{n} 件見つかりましたが、今は表示していません。"
+        ),
+    };
+    let action = |label: &str, id: &str| Choice {
+        label: label.into(),
+        id: id.into(),
+        ..Default::default()
+    };
+    let mut quick = Vec::new();
+    if report.count > 0 {
+        quick.push(action(
+            tr(["換下一份", "Try the next one", "次の候補に替える"]),
+            "nextVersion",
+        ));
+    }
+    if report.song.is_some() {
+        quick.push(action(tr(["重新搜尋", "Search again", "再検索"]), "reload"));
+    }
     let mut manual = vec![
+        item(
+            tr(["自動找到的", "Found for you", "自動の候補"]),
+            &which,
+            Control::Options(quick),
+        ),
         item(tr(["歌名", "Title", "曲名"]), &song, field("title", title)),
         item(
             tr(["歌手", "Artist", "アーティスト"]),
@@ -439,9 +484,9 @@ fn view(search: &Search, report: &Report) -> View {
         items,
     };
     View {
-        title: tr(["找歌詞", "Find lyrics", "歌詞を探す"]).into(),
+        title: tr(["換歌詞", "Change lyrics", "歌詞を変更"]).into(),
         tabs: vec![
-            tab(tr(["搜尋", "Search", "検索"]), manual),
+            tab(tr(["選歌詞", "Choose", "選ぶ"]), manual),
             tab(tr(["匯入", "Import", "読み込み"]), files),
         ],
     }
@@ -491,6 +536,8 @@ mod tests {
             song: Some(format!("{} – {}", track.title, track.artist)),
             track: Some(track.clone()),
             id: "lrclib:1".into(),
+            index: Some(0),
+            count: 3,
             own: true,
             ..Default::default()
         }

@@ -40,12 +40,8 @@ const MATERIALS: [(Words, &str); 2] = [
     (["一般", "Plain", "標準"], "plain"),
     (["折射玻璃", "Refractive glass", "屈折ガラス"], "glass"),
 ];
+/// 歌詞、視窗和選單一起換。液態玻璃的歌詞沒有裝飾
 const STYLES: [(Words, &str); 3] = [
-    (["戰術介面", "Tactical", "タクティカル"], "true"),
-    (["戰術玻璃", "Tactical glass", "タクティカルグラス"], "soft"),
-    (["簡潔", "Plain", "シンプル"], "false"),
-];
-const PANELS: [(Words, &str); 3] = [
     (["戰術介面", "Tactical", "タクティカル"], "tactical"),
     (["戰術玻璃", "Tactical glass", "タクティカルグラス"], "soft"),
     (["液態玻璃", "Liquid glass", "リキッドガラス"], "glass"),
@@ -104,11 +100,11 @@ const COVERS: [(Words, &str); 4] = [
 ];
 /// 小視窗和靈動島上可以選的按鈕，存在設定的 tools
 const TOOLS: [(Words, &str); 7] = [
+    (["字級", "Text size", "文字サイズ"], "size"),
     (["換歌詞", "Change lyrics", "歌詞を変更"], "next"),
     (["設定", "Settings", "設定"], "settings"),
     (["靈動島", "Island", "アイランド"], "island"),
     (["全螢幕", "Full screen", "全画面"], "fullscreen"),
-    (["字級", "Text size", "文字サイズ"], "size"),
     (["歌詞時間", "Timing", "歌詞の時間"], "lead"),
     (["字體", "Font", "フォント"], "font"),
 ];
@@ -256,24 +252,31 @@ pub fn choose(s: &mut Settings, hsl: &mut [f64; 3], key: &str, value: &str) -> b
         "language" => s.language = value.into(),
         "direction" => s.direction = value.into(),
         "font" => s.font = value.into(),
-        "fontSize" => s.font_size = (number as u32).clamp(settings::MIN_FONT, settings::MAX_FONT),
-        "fullZoom" => s.full_zoom = (number as u32).clamp(settings::MIN_ZOOM, settings::MAX_ZOOM),
-        "islandSize" => {
-            s.island_size = (number as u32).clamp(settings::MIN_ISLAND, settings::MAX_ISLAND)
-        }
         "islandStyle" => s.island_style = value.into(),
         "islandShape" => s.island_shape = value.into(),
         "islandHide" => s.island_hide = value.into(),
         "lead" => s.lead = clamp_lead(number),
-        "color" => s.color = value.into(),
+        "color" => {
+            s.custom_color = value == "custom";
+            match value {
+                // 從現在的顏色開始調；封面的顏色每首不同，從白色開始
+                "custom" if s.color == "cover" => s.color = "#ffffff".into(),
+                "custom" => {}
+                _ => s.color = value.into(),
+            }
+        }
         "hue" | "saturation" | "lightness" => {
             *hsl = tint(sliders(&s.color, *hsl), key, number);
             s.color = hex(*hsl);
+            s.custom_color = true;
         }
         "lockedBackdrop" => s.locked_backdrop = number,
         "karaoke" => s.karaoke = value.into(),
         "material" => s.material = value.into(),
-        "tactical" => (s.tactical, s.soft) = (value != "false", value == "soft"),
+        "style" => {
+            (s.tactical, s.soft) = (value != "glass", value == "soft");
+            s.panels = value.into();
+        }
         "panels" => s.panels = value.into(),
         "cover" => {
             s.side_cover = matches!(value, "both" | "full");
@@ -396,11 +399,13 @@ fn view(
         track: Vec::new(),
     };
 
+    // 以前調過的顏色沒有另外記
+    let custom = s.custom_color || s.color != "cover" && !COLORS.contains(&s.color.as_str());
     let mut colors: Vec<Choice> = COLORS
         .iter()
         .map(|hex| Choice {
             id: format!("color={hex}"),
-            on: s.color == *hex,
+            on: !custom && s.color == *hex,
             color: Some(rgb(hex)),
             ..Default::default()
         })
@@ -411,78 +416,44 @@ fn view(
         on: s.color == "cover",
         color: None,
     });
+    colors.push(Choice {
+        label: tr(["自訂", "Custom", "カスタム"]).into(),
+        id: "color=custom".into(),
+        on: custom,
+        color: None,
+    });
     let cover = match (s.side_cover, s.window_cover) {
         (true, true) => "both",
         (true, false) => "full",
         (false, true) => "window",
         (false, false) => "none",
     };
-    let looks = vec![
+    let mut looks = vec![
         item(
-            tr(["歌詞畫面", "Lyrics style", "歌詞の見た目"]),
-            "",
-            options("tactical", &STYLES, s.style()),
-        ),
-        item(
-            tr(["視窗和選單", "Window style", "画面とメニュー"]),
+            tr(["風格", "Style", "スタイル"]),
             tr([
-                "玻璃的樣子，截圖拍不到。",
-                "The glass styles do not appear in screenshots.",
-                "ガラスの見た目は、スクリーンショットに写りません。",
+                "歌詞、視窗和選單一起換。",
+                "Changes the lyrics, windows, and menus together.",
+                "歌詞、ウィンドウ、メニューをまとめて変えます。",
             ]),
-            options("panels", &PANELS, &s.panels),
+            options("style", &STYLES, s.style()),
         ),
         item(
             tr(["字體", "Font", "フォント"]),
             tr([
-                "預設會跟著歌詞畫面和歌曲的語言。",
-                "Default follows the lyrics style and the song's language.",
-                "既定は、歌詞の見た目と曲の言語に合わせます。",
+                "預設會跟著風格和歌曲的語言。",
+                "Default follows the style and the song's language.",
+                "既定は、スタイルと曲の言語に合わせます。",
             ]),
             options("font", &FONTS, &s.font),
-        ),
-        item(
-            tr(["字級", "Text size", "文字サイズ"]),
-            "",
-            slider(
-                "fontSize",
-                (settings::MIN_FONT as f64, settings::MAX_FONT as f64, 2.0),
-                s.font_size as f64,
-                s.font_size.to_string(),
-            ),
         ),
         item(
             tr(["文字顏色", "Text color", "文字の色"]),
             "",
             Control::Options(colors),
         ),
-        item(
-            tr(["專輯封面", "Album cover", "ジャケット"]),
-            "",
-            options("cover", &COVERS, cover),
-        ),
-        item(
-            tr(["畫面上的按鈕", "Buttons", "画面のボタン"]),
-            tr([
-                "鎖定一定會在。字級和字體只在小視窗。",
-                "Lock always stays. Size and font: window only.",
-                "ロックは常に表示。サイズとフォントはウィンドウだけ。",
-            ]),
-            Control::Options(
-                TOOLS
-                    .iter()
-                    .map(|(label, tool)| Choice {
-                        label: tr(*label).into(),
-                        id: format!("{TOOL}{tool}"),
-                        on: s.tools.iter().any(|t| t == tool),
-                        color: None,
-                    })
-                    .collect(),
-            ),
-        ),
     ];
-    let mut more_looks = Vec::new();
-    if s.color != "cover" {
+    if custom {
         for (label, key, i, most) in [
             (tr(["色相", "Hue", "色相"]), "hue", 0, 360.0),
             (tr(["彩度", "Saturation", "彩度"]), "saturation", 1, 100.0),
@@ -496,7 +467,7 @@ fn view(
                 hsl[i] = part * most;
                 mix(hsl)
             };
-            more_looks.push(item(
+            looks.push(item(
                 label,
                 "",
                 Control::Slider {
@@ -514,44 +485,64 @@ fn view(
             ));
         }
     }
-    more_looks.push(item(
-        tr(["全螢幕字級", "Full-screen size", "全画面の文字"]),
+    looks.push(item(
+        tr(["專輯封面", "Album cover", "ジャケット"]),
         "",
-        slider(
-            "fullZoom",
-            (settings::MIN_ZOOM as f64, settings::MAX_ZOOM as f64, 10.0),
-            s.full_zoom as f64,
-            format!("{}%", s.full_zoom),
+        options("cover", &COVERS, cover),
+    ));
+    let more_looks = vec![
+        item(
+            tr(["視窗和選單", "Window style", "画面とメニュー"]),
+            tr([
+                "想和歌詞不同時再改。玻璃的樣子，截圖拍不到。",
+                "Only if it should differ from the lyrics. Glass does not appear in screenshots.",
+                "歌詞と別にしたいときだけ。ガラスはスクリーンショットに写りません。",
+            ]),
+            options("panels", &STYLES, &s.panels),
         ),
-    ));
-    more_looks.push(item(
-        tr(["歌詞質感", "Text material", "文字の質感"]),
-        tr([
-            "小視窗用玻璃時，截圖拍不到歌詞。",
-            "With glass, lyrics in the small window do not appear in screenshots.",
-            "ガラスにすると、小さいウィンドウの歌詞はスクリーンショットに写りません。",
-        ]),
-        options("material", &MATERIALS, &s.material),
-    ));
-    more_looks.push(item(
-        tr(["鎖定時的背景", "Locked backdrop", "ロック中の背景"]),
-        "",
-        options("lockedBackdrop", &BACKDROPS, &s.locked_backdrop.to_string()),
-    ));
+        item(
+            tr(["歌詞質感", "Text material", "文字の質感"]),
+            tr([
+                "小視窗用玻璃時，截圖拍不到歌詞。",
+                "With glass, lyrics in the small window do not appear in screenshots.",
+                "ガラスにすると、小さいウィンドウの歌詞はスクリーンショットに写りません。",
+            ]),
+            options("material", &MATERIALS, &s.material),
+        ),
+        item(
+            tr(["鎖定時的背景", "Locked backdrop", "ロック中の背景"]),
+            "",
+            options("lockedBackdrop", &BACKDROPS, &s.locked_backdrop.to_string()),
+        ),
+        item(
+            tr(["畫面上的按鈕", "Buttons", "画面のボタン"]),
+            tr([
+                "小視窗和靈動島要放哪些。鎖定一定會在。",
+                "Shown on the window and the island. Lock always stays.",
+                "ウィンドウとアイランドに表示します。ロックは常に表示。",
+            ]),
+            Control::Options(
+                TOOLS
+                    .iter()
+                    .map(|(label, tool)| Choice {
+                        label: tr(*label).into(),
+                        id: format!("{TOOL}{tool}"),
+                        on: s.tools.iter().any(|t| t == tool),
+                        color: None,
+                    })
+                    .collect(),
+            ),
+        ),
+    ];
 
     let island = vec![
         item(
-            tr(["固定到螢幕正上方", "Pin to top", "画面上端に固定"]),
-            tr([
-                "只顯示目前這句，滑鼠移上去會展開。",
-                "Shows only the current line. Hover to expand it.",
-                "今の一行だけを表示。マウスで広がります。",
-            ]),
-            switch("island", s.island),
-        ),
-        item(
             tr(["底色", "Background", "背景の色"]),
-            "",
+            tr([
+                "從歌詞上的按鈕或系統匣，換到靈動島。",
+                "Switch to the island from the lyrics or the tray menu.",
+                "歌詞のボタンか通知領域から、アイランドに切り替えます。",
+            ]),
             options("islandStyle", &ISLAND_STYLES, &s.island_style),
         ),
         item(
@@ -564,20 +555,6 @@ fn view(
                     false => &ISLAND_SHAPES,
                 },
                 &s.island_shape,
-            ),
-        ),
-        item(
-            tr(["字級", "Text size", "文字サイズ"]),
-            "",
-            slider(
-                "islandSize",
-                (
-                    settings::MIN_ISLAND as f64,
-                    settings::MAX_ISLAND as f64,
-                    1.0,
-                ),
-                s.island_size as f64,
-                s.island_size.to_string(),
             ),
         ),
         item(
@@ -598,16 +575,13 @@ fn view(
     };
     let words = vec![
         item(
-            tr(["這首歌的歌詞", "This song's lyrics", "この曲の歌詞"]),
+            tr(["換歌詞", "Change lyrics", "歌詞を変更"]),
             tr([
-                "找不到或不對時，自己搜尋或匯入 LRC 檔。",
+                "找不到或不對時，換一份、自己搜尋，或匯入 LRC 檔。",
                 "For missing or wrong lyrics.",
                 "見つからないときや違うときに使います。",
             ]),
-            actions(&[(
-                tr(["手動搜尋或匯入", "Find or import", "探す／読み込む"]),
-                "findLyrics",
-            )]),
+            actions(&[(tr(["打開", "Open", "開く"]), "findLyrics")]),
         ),
         item(
             tr(["這首歌的時間", "This song", "この曲の時間"]),
@@ -626,31 +600,39 @@ fn view(
             ]),
         ),
         item(
-            tr(["中文翻譯", "Translation", "中国語訳"]),
+            tr(["翻譯和拼音", "Small lines", "訳とローマ字"]),
             tr([
-                "只有部分歌曲有。",
-                "Chinese only, for some songs.",
-                "一部の曲だけにあります。",
+                "寫在歌詞旁邊，只有部分歌曲有。",
+                "Shown next to the lyrics, for some songs.",
+                "歌詞の横に表示します。一部の曲だけにあります。",
             ]),
-            switch("translation", s.translation),
-        ),
-        item(
-            tr(["羅馬拼音", "Romanization", "ローマ字"]),
-            "",
-            switch("roman", s.roman),
+            Control::Options(vec![
+                Choice {
+                    label: tr(["中文翻譯", "Chinese translation", "中国語訳"]).into(),
+                    id: "translation".into(),
+                    on: s.translation,
+                    color: None,
+                },
+                Choice {
+                    label: tr(["羅馬拼音", "Romanization", "ローマ字"]).into(),
+                    id: "roman".into(),
+                    on: s.roman,
+                    color: None,
+                },
+            ]),
         ),
         item(
             tr(["逐字提示", "Word highlight", "文字ごとの強調"]),
             &timing(status),
             options("karaoke", &KARAOKE, &s.karaoke),
         ),
+    ];
+    let more_words = vec![
         item(
             tr(["顯示句數", "Lines shown", "表示する行数"]),
             "",
             options("maxLines", &LINES, &s.max_lines.to_string()),
         ),
-    ];
-    let more_words = vec![
         item(
             tr(["方向", "Direction", "文字の向き"]),
             tr([
@@ -682,13 +664,16 @@ fn view(
     ];
 
     let how = item(
-        "",
+        tr(["快捷鍵", "Shortcuts", "キー操作"]),
         tr([
             "點一組，再按新的按鍵。",
             "Click one, then press the new keys.",
             "選んでから、新しいキーを押します。",
         ]),
-        Control::Options(Vec::new()),
+        actions(&[(
+            tr(["恢復預設", "Restore defaults", "既定に戻す"]),
+            "resetHotkeys",
+        )]),
     );
     let mut keyboard = vec![how];
     keyboard.extend(hotkeys::HOTKEYS.iter().map(|(name, _, label)| {
@@ -710,31 +695,11 @@ fn view(
             },
         )
     }));
-    keyboard.push(item(
-        tr(["全部", "All", "すべて"]),
+    let mut general = vec![item(
+        tr(["語言", "Language", "言語"]),
         "",
-        actions(&[(
-            tr(["恢復預設", "Restore defaults", "既定に戻す"]),
-            "resetHotkeys",
-        )]),
-    ));
-
-    let mut general = vec![
-        item(
-            tr(["語言", "Language", "言語"]),
-            "",
-            options("language", &LANGUAGES, &s.language),
-        ),
-        item(
-            tr(["永遠在最上層", "Always on top", "常に手前に表示"]),
-            tr([
-                "關掉後被蓋住時，從系統匣叫回來。",
-                "When off, bring covered lyrics back from the tray.",
-                "オフのとき、隠れた歌詞は通知領域から呼び戻せます。",
-            ]),
-            switch("alwaysOnTop", s.always_on_top),
-        ),
-    ];
+        options("language", &LANGUAGES, &s.language),
+    )];
     if let Some(on) = autostart {
         general.push(item(
             tr(["開機時自動啟動", "Start with PC", "自動で起動"]),
@@ -742,20 +707,6 @@ fn view(
             switch("autostart", on),
         ));
     }
-    general.push(item(
-        tr(["其他程式全螢幕時", "Full-screen apps", "全画面アプリ中"]),
-        "",
-        options("otherFullscreen", &OTHERS, &s.other_fullscreen),
-    ));
-    general.push(item(
-        tr(["視窗位置", "Window position", "ウィンドウの位置"]),
-        tr([
-            "找不到歌詞時，移回主螢幕預設的位置。",
-            "Moves lost lyrics back to the main screen.",
-            "見つからない歌詞を、メイン画面の既定の位置に戻します。",
-        ]),
-        actions(&[(tr(["重設", "Reset", "リセット"]), "resetPosition")]),
-    ));
     general.push(item(
         &say!(
             "版本 {version}",
@@ -771,6 +722,31 @@ fn view(
             ),
         ]),
     ));
+
+    let mut more_general = vec![item(
+        tr(["永遠在最上層", "Always on top", "常に手前に表示"]),
+        tr([
+            "關掉後被蓋住時，從系統匣叫回來。",
+            "When off, bring covered lyrics back from the tray.",
+            "オフのとき、隠れた歌詞は通知領域から呼び戻せます。",
+        ]),
+        switch("alwaysOnTop", s.always_on_top),
+    )];
+    more_general.push(item(
+        tr(["其他程式全螢幕時", "Full-screen apps", "全画面アプリ中"]),
+        "",
+        options("otherFullscreen", &OTHERS, &s.other_fullscreen),
+    ));
+    more_general.push(item(
+        tr(["視窗位置", "Window position", "ウィンドウの位置"]),
+        tr([
+            "找不到歌詞時，移回主螢幕預設的位置。",
+            "Moves lost lyrics back to the main screen.",
+            "見つからない歌詞を、メイン画面の既定の位置に戻します。",
+        ]),
+        actions(&[(tr(["重設", "Reset", "リセット"]), "resetPosition")]),
+    ));
+    more_general.extend(keyboard);
 
     let tab = |name: &str, items| Tab {
         name: name.into(),
@@ -788,8 +764,10 @@ fn view(
                 folded(words, more_words, "words", unfolded("words")),
             ),
             tab(tr(["靈動島", "Island", "アイランド"]), island),
-            tab(tr(["快捷鍵", "Shortcuts", "キー操作"]), keyboard),
-            tab(tr(["一般", "General", "一般"]), general),
+            tab(
+                tr(["一般", "General", "一般"]),
+                folded(general, more_general, "general", unfolded("general")),
+            ),
         ],
     }
 }
@@ -798,13 +776,11 @@ fn view(
 fn folded(mut items: Vec<Item>, more: Vec<Item>, tab: &str, open: bool) -> Vec<Item> {
     let mut names: Vec<&str> = Vec::new();
     for item in &more {
-        // 三條顏色的滑桿合起來寫一次
-        let name = match &item.control {
-            Control::Slider { track, .. } if !track.is_empty() => {
-                tr(["自訂顏色", "Custom color", "色の調整"])
-            }
-            _ => &item.label,
-        };
+        // 快捷鍵只寫一次，不用每一組都列出來
+        if let Control::Keys { .. } = item.control {
+            continue;
+        }
+        let name = item.label.as_str();
         if !names.contains(&name) {
             names.push(name);
         }
@@ -913,7 +889,10 @@ mod tests {
 
     #[test]
     fn every_slider_changes_the_setting_it_shows() {
-        let start = Settings::default();
+        let start = Settings {
+            custom_color: true,
+            ..Default::default()
+        };
         for control in controls(&sample(&start)) {
             let Control::Slider {
                 key,
@@ -957,11 +936,11 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "tool:size",
                 "tool:next",
                 "tool:settings",
                 "tool:island",
                 "tool:fullscreen",
-                "tool:size",
                 "tool:lead",
                 "tool:font",
                 "findLyrics",
@@ -970,13 +949,12 @@ mod tests {
                 "resetLead",
                 "translation",
                 "roman",
-                "island",
-                "resetHotkeys",
-                "alwaysOnTop",
                 "autostart",
-                "resetPosition",
                 "whatsNew",
-                "update"
+                "update",
+                "alwaysOnTop",
+                "resetPosition",
+                "resetHotkeys"
             ]
         );
     }
@@ -1039,16 +1017,11 @@ mod tests {
             assert!(rows[0].id.starts_with(FOLD) && !rows[0].id.contains('='));
             assert!(long.items.len() > at + 1);
             for item in &long.items[at + 1..] {
-                let color =
-                    matches!(&item.control, Control::Slider { track, .. } if !track.is_empty());
-                assert!(
-                    color || rows[0].note.contains(&item.label),
-                    "{}",
-                    item.label
-                );
+                let key = matches!(&item.control, Control::Keys { .. });
+                assert!(key || rows[0].note.contains(&item.label), "{}", item.label);
             }
         }
-        assert_eq!(folds, 2);
+        assert_eq!(folds, 3);
     }
 
     #[test]
@@ -1075,11 +1048,37 @@ mod tests {
     fn the_three_styles_can_be_picked_and_shown() {
         let (mut s, mut hsl) = (Settings::default(), [0.0; 3]);
         for (_, value) in STYLES {
-            assert!(choose(&mut s, &mut hsl, "tactical", value));
+            assert!(choose(&mut s, &mut hsl, "style", value));
             assert_eq!(s.style(), value);
             assert_eq!(s.soft(), value == "soft");
+            assert_eq!(s.panels, value, "視窗和選單跟著換");
         }
         assert!(!s.tactical);
+        // 視窗另外選，歌詞不變
+        choose(&mut s, &mut hsl, "panels", "tactical");
+        assert!(!s.tactical && s.panels == "tactical");
+    }
+
+    #[test]
+    fn color_sliders_show_only_for_a_custom_color() {
+        let sliders = |s: &Settings| {
+            let count =
+                |c: &&Control| matches!(c, Control::Slider { track, .. } if !track.is_empty());
+            controls(&sample(s)).filter(count).count()
+        };
+        let (mut s, mut hsl) = (Settings::default(), [0.0; 3]);
+        assert_eq!(sliders(&s), 0);
+        choose(&mut s, &mut hsl, "color", "custom");
+        assert_eq!((sliders(&s), s.color.as_str()), (3, "#ffffff"));
+        // 拉到和現成的顏色一樣時，滑桿不能突然不見
+        choose(&mut s, &mut hsl, "lightness", "50");
+        choose(&mut s, &mut hsl, "lightness", "100");
+        assert_eq!((sliders(&s), s.color.as_str()), (3, "#ffffff"));
+        choose(&mut s, &mut hsl, "color", "cover");
+        assert_eq!(sliders(&s), 0);
+        // 以前調過的顏色
+        s.color = "#123456".into();
+        assert_eq!(sliders(&s), 3);
     }
 
     #[test]
@@ -1100,6 +1099,11 @@ mod tests {
                 }
             }
             for tab in 0..shown.tabs.len() {
+                let long = sample_picture(&bench.painter.text, shown.clone(), tab, 1.0);
+                let photo = back(long.size, desktop);
+                bench.look(&photo, long.size);
+                let name = format!("settings-{code}-{tab}-more");
+                save(&name, long.size, &bench.render(&photo, &long));
                 let short = sample_with(&Settings::default(), false);
                 let picture = sample_picture(&bench.painter.text, short, tab, 1.0);
                 let photo = back(picture.size, desktop);

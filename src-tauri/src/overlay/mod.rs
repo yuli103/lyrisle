@@ -27,6 +27,7 @@ use crate::{
     window::{Cover as Covered, Hits, Mouse, Window},
     App,
 };
+pub use geometry::fit;
 use lyrics::{
     demo, lrclib,
     own::Own,
@@ -405,8 +406,22 @@ impl Overlay {
             Mouse::Release(x, y) => self.scene.release(Some(at(x, y))),
             Mouse::Cancel => self.scene.release(None),
         };
+        self.slide();
         if let Some(command) = command {
             crate::run_command(&self.app, command);
+        }
+    }
+
+    /// 拖著字級的滑桿：滑鼠到哪裡就改到哪裡，超出視窗也跟著
+    fn slide(&mut self) {
+        if !self.scene.sliding() {
+            return;
+        }
+        let Some((x, _)) = self.window.pointer_anywhere() else {
+            return;
+        };
+        if let Some(size) = self.scene.size_at(x as f32 / self.window.scale()) {
+            self.scene.settings = crate::update(&self.app, |s| s.set_size(size));
         }
     }
 
@@ -701,6 +716,7 @@ impl Overlay {
         self.watch_others(now);
         self.keep_awake();
         self.play_demo(now);
+        self.slide();
         if let Some(command) = self.scene.repeat(now) {
             crate::run_command(&self.app, command);
         }
@@ -756,6 +772,7 @@ impl Overlay {
             layout: self.scene.settings.layout,
             full: self.scene.settings.fullscreen,
             idle: self.scene.idle(now),
+            modal: self.scene.sizing(),
         }
     }
 }

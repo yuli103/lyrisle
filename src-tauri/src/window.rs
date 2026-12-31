@@ -98,6 +98,8 @@ pub struct Hits {
     pub full: bool,
     /// 滑鼠停了一陣子，把游標收起來
     pub idle: bool,
+    /// 工具列換成滑桿時，點歌詞是要收起它，不是拖曳視窗
+    pub modal: bool,
 }
 
 impl Hits {
@@ -112,6 +114,8 @@ impl Hits {
         } else if let Some(edge) = self.edge_at(x, y, size) {
             Spot::Edge(edge)
         } else if self.bar.as_ref().is_some_and(inside) && !self.song.as_ref().is_some_and(inside) {
+            Spot::Bar
+        } else if self.modal {
             Spot::Bar
         } else {
             Spot::Drag
@@ -273,6 +277,14 @@ impl Window {
         let inside = (0..own.width as i32).contains(&x) && (0..own.height as i32).contains(&y);
         let seen = topmost(self.hwnd()) || !hidden_at(self.hwnd(), at);
         (inside && seen).then_some((x, y))
+    }
+
+    /// 滑鼠相對於視窗的位置，不管在不在裡面
+    pub fn pointer_anywhere(&self) -> Option<(i32, i32)> {
+        let mut at = POINT::default();
+        unsafe { GetCursorPos(&mut at) }.ok()?;
+        let own = self.bounds()?;
+        Some((at.x - own.x, at.y - own.y))
     }
 
     /// 把畫動畫用的視窗蓋在整個螢幕上，這時裡面還沒有東西。自己仍然算顯示中，焦點也還在

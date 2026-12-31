@@ -92,7 +92,7 @@ fn arrange(view: &View, text: &Rasterizer) -> Result<Page> {
     let title = Style {
         wrap: width - left * 2.0,
         trim: true,
-        ..plain(12.5)
+        ..plain(12.0)
     };
     let mut marks = vec![word(&view.title, title, left, (PAD, HEAD - PAD), 0.62)?];
     let (mut y, mut rows) = (HEAD, Vec::new());

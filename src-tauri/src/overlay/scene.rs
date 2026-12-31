@@ -17,7 +17,7 @@ use crate::{
         text::{widen, Rasterizer, Style},
         tween::Tween,
     },
-    settings::{Mode, Settings},
+    settings::{self, Mode, Settings},
 };
 use lyrics::{
     session::{Lyrics, Status},
@@ -34,6 +34,8 @@ const HOLD: f64 = 0.42;
 const REPEAT: f64 = 0.09;
 /// 更新後的招呼：逐字亮起、停留，然後淡出接回歌詞
 const GREET: f64 = 3.6;
+/// 滑鼠離開多久，就把調字級的滑桿收起來
+const AWAY: f64 = 3.0;
 /// 占滿螢幕時，滑鼠停多久就把工具列和游標收起來
 const IDLE: f64 = 3.0;
 /// 換歌後等新封面多久，才把上一張收掉；封面通常比歌名晚一點到
@@ -43,7 +45,9 @@ const WAVE: f32 = 0.2;
 /// 收放封面的動畫多長
 const FOLD: f64 = 0.4;
 /// 翻譯和讀音的字級，以及和歌詞的距離，都以歌詞的字級為單位
-const NOTE: f32 = 0.5;
+pub(super) const NOTE: f32 = 0.62;
+/// 小字再小也要看得清楚，單位是縮放前的 px
+pub(super) const LEAST: f32 = 11.0;
 const NOTE_GAP: f32 = 0.08;
 pub struct Scene {
     pub settings: Settings,
@@ -64,6 +68,8 @@ pub struct Scene {
     /// 滑鼠上次移動的時間
     pointed: f64,
     pub(super) pressed: Option<(Tool, f64)>,
+    /// 正在調字級，工具列換成滑桿
+    pub(super) sizing: bool,
     pub toolbar: Toolbar,
     /// 上次排版時的條件，變了才重排
     pub(super) arranged: Option<Arranged>,
@@ -152,9 +158,9 @@ pub fn message(status: Status) -> &'static str {
             "歌詞を検索しています…",
         ]),
         Status::Missing => tr([
-            "找不到同步歌詞，可以從系統匣手動搜尋",
-            "No synced lyrics found. Try Find lyrics in the tray menu",
-            "同期歌詞が見つかりません。通知領域のメニューから探せます",
+            "找不到同步歌詞，可以從系統匣的「換歌詞」搜尋",
+            "No synced lyrics found. Try Change lyrics in the tray menu",
+            "同期歌詞が見つかりません。通知領域の「歌詞を変更」から探せます",
         ]),
         Status::Instrumental => tr(["♪ 純音樂", "♪ Instrumental", "♪ インストゥルメンタル"]),
         Status::Unsure => tr([
@@ -251,6 +257,7 @@ impl Scene {
             pointer: None,
             pointed: 0.0,
             pressed: None,
+            sizing: false,
             toolbar: Toolbar::default(),
             arranged: None,
             view: View {
@@ -307,6 +314,7 @@ impl Scene {
         self.island = Island::default();
         self.toolbar = Toolbar::default();
         self.pressed = None;
+        self.sizing = false;
         self.ghosts.clear();
         self.entering = false;
         self.came = Tween::at(1.0);
@@ -404,10 +412,8 @@ impl Scene {
             _ => tr(["預設", "Default", "既定"]),
         };
         Values {
-            size: match s.fullscreen {
-                true => format!("{}%", s.full_zoom),
-                false => s.font_size.to_string(),
-            },
+            sizing: self.sizing,
+            size: format!("{:.0}%", s.size() as f32 * 100.0 / s.sizes().2 as f32),
             // 封面旁邊已經有歌名了
             song: match s.fullscreen && !s.side_cover {
                 true => song(&self.tracker).unwrap_or_default(),
@@ -431,6 +437,13 @@ impl Scene {
             self.pointed = now;
         }
         self.pointer = at;
+        // 離開一陣子、鎖定，或把按鈕拿掉了，就換回原本的按鈕
+        let s = &self.settings;
+        let there = s.fullscreen || !s.locked && s.tools.iter().any(|t| t == "size");
+        let away = self.idle(now) || at.is_none() && now - self.pointed >= AWAY;
+        if !there || away && self.pressed.is_none() {
+            self.sizing = false;
+        }
     }
 
     /// 占滿螢幕時，滑鼠停了一陣子
@@ -444,18 +457,54 @@ impl Scene {
         buttons.find(|b| b.1.contains(x, y)).map(|b| b.0)
     }
 
-    /// 回傳要執行的指令；大小和時間按下就生效，按住會連續調整
+    /// 回傳要執行的指令；時間按下就生效，按住會連續調整
     pub fn press(&mut self, at: (f32, f32), now: f64) -> Option<&'static str> {
         self.pointer = Some(at);
-        let tool = self.tool_at(Some(at))?;
-        self.pressed = Some((tool, now + HOLD));
-        tool.repeats().then_some(tool.command())
+        self.pointed = now;
+        if self.toolbar.slider.is_some_and(|r| r.contains(at.0, at.1)) {
+            self.pressed = Some((Tool::Slider, f64::MAX));
+            return None;
+        }
+        let tool = self.tool_at(Some(at));
+        // 點其他地方就收起滑桿
+        self.sizing &= tool == Some(Tool::Size);
+        self.pressed = Some((tool?, now + HOLD));
+        tool?.repeats().then_some(tool?.command())
     }
 
     /// 在同一個按鈕上放開才算按到；at 是 None 代表操作被系統中斷
     pub fn release(&mut self, at: Option<(f32, f32)>) -> Option<&'static str> {
         let (tool, _) = self.pressed.take()?;
-        (!tool.repeats() && self.tool_at(at) == Some(tool)).then_some(tool.command())
+        if tool == Tool::Slider || tool.repeats() || self.tool_at(at) != Some(tool) {
+            return None;
+        }
+        if tool == Tool::Size {
+            self.sizing = !self.sizing;
+            return None;
+        }
+        Some(tool.command())
+    }
+
+    /// 正在拖滑桿，滑鼠離開視窗也算
+    pub fn sliding(&self) -> bool {
+        self.pressed.is_some_and(|p| p.0 == Tool::Slider)
+    }
+
+    pub fn sizing(&self) -> bool {
+        self.sizing
+    }
+
+    /// 滑鼠在滑桿上的 x，換成目前模式的字級；沒有變就是 None
+    pub fn size_at(&self, x: f32) -> Option<u32> {
+        let rect = self.toolbar.slider.filter(|_| self.sliding())?;
+        let (least, most, _) = self.settings.sizes();
+        // 兩端各留半個圓鈕，和畫的一樣
+        let half = 7.0 * self.view.bar_grow();
+        let k = (x - rect.x - half) / (rect.w - half * 2.0).max(1.0);
+        let step = if self.settings.fullscreen { 5.0 } else { 1.0 };
+        let size = least as f32 + (most - least) as f32 * k.clamp(0.0, 1.0);
+        let size = (size / step).round() * step;
+        Some(size as u32).filter(|size| *size != self.settings.size())
     }
 
     /// 按住時到了該再調整一次的時間
@@ -533,7 +582,7 @@ impl Scene {
         let s = &self.settings;
         let size = match self.view.full {
             true => self.view.full_size() * s.full_zoom as f32 / 100.0,
-            false => s.font_size as f32,
+            false => (s.font_size as f32 * self.view.fit()).max(settings::MIN_FONT as f32),
         };
         size * self.scale
     }
@@ -723,7 +772,7 @@ impl Scene {
         };
         Style {
             face: face(font, false),
-            size: style.size * NOTE,
+            size: (style.size * NOTE).max((LEAST * self.scale).min(style.size)),
             leading: 1.35,
             ..style
         }
@@ -1030,7 +1079,7 @@ impl Scene {
             backdrop: self.backdrop.get(now),
             refract,
             radius: match self.settings.style() {
-                "true" => 0.0,
+                "tactical" => 0.0,
                 _ => self.view.radius(),
             },
             frost: self.frosted.get(now) * soft,
@@ -1042,7 +1091,7 @@ impl Scene {
             corners: (self.corners.get(now) * arriving, self.inset.get(now)),
             art,
             past: self.turned.get(now),
-            sharp: self.settings.style() == "true",
+            sharp: self.settings.style() == "tactical",
             decor,
             texts,
             bar,
@@ -1497,7 +1546,11 @@ impl Scene {
             } else {
                 0.0
             },
-            round: if self.view.full { ROUND } else { 0.0 },
+            round: if self.view.full {
+                ROUND * self.view.bar_grow()
+            } else {
+                0.0
+            },
             opacity,
             // 滑鼠移上去才出現的工具列會蓋住時間軸，才需要自己的
             track: match self.view.bar_on_hover() && !self.view.full && !self.view.island {
@@ -1507,6 +1560,12 @@ impl Scene {
                 false => 1.0 - self.tactical.there(now),
             },
             progress: (progress * length).round() / length,
+            slider: t.slider.map(|rect| {
+                let (least, most, _) = self.settings.sizes();
+                let at = (self.settings.size() - least) as f32 / (most - least) as f32;
+                (rect, at)
+            }),
+            grow: self.view.bar_grow(),
             labels,
             buttons: t
                 .buttons
@@ -1517,8 +1576,9 @@ impl Scene {
                     rect: *rect,
                     hover: light(tool).0,
                     down: light(tool).1,
-                    strong: matches!(tool, Tool::Lock | Tool::Exit | Tool::Undock)
-                        && !(self.view.island && *tool == Tool::Lock),
+                    strong: *tool == Tool::Size && self.sizing
+                        || matches!(tool, Tool::Lock | Tool::Exit | Tool::Undock)
+                            && !(self.view.island && *tool == Tool::Lock),
                 })
                 .collect(),
         })

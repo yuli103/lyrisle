@@ -213,7 +213,9 @@ impl Tactical {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let to = &mut back;
         let (w, h, state) = (p.w, p.floor, p.state);
-        let u = if p.full { p.grow } else { 1.25 };
+        let u = if p.full { p.grow } else { 1.7 };
+        // 線條和刻度比標籤細，才不會搶走歌詞
+        let fine = if p.full { p.grow } else { 1.25 };
         let side = match (p.full, p.vertical) {
             (true, _) => w * 0.05,
             (_, true) => 18.0,
@@ -231,7 +233,7 @@ impl Tactical {
             ));
         }
         if p.full || p.headed {
-            self.field(to, p, u, boot);
+            self.field(to, p, fine, boot);
         }
 
         // 右下角的大編號；直式的歌詞從右邊排，改放左邊
@@ -311,16 +313,22 @@ impl Tactical {
             self.header(&mut head, at, state, count, (u, grown, seen), hot, measure);
         }
         if p.full || p.h >= LOW {
-            timeline(&mut time, state, (side, base, right - side), (u, boot), hot);
+            timeline(
+                &mut time,
+                state,
+                (side, base, right - side),
+                (fine, boot),
+                hot,
+            );
         }
         // 高度都照 u，換樣子時才知道要放大多少
         let top = if p.full { p.h * 0.03 } else { 5.0 };
-        let span = |y: f32| Rect::new(side, y, right - side, 10.5 * u);
+        let span = |y: f32, u: f32| Rect::new(side, y, right - side, 10.5 * u);
         vec![
             sheet(back, Anchor::Frame, Rect::default()),
-            sheet(head, Anchor::Head, span(top)),
-            sheet(time, Anchor::Time, span(base - 10.5 * u)),
-            sheet(foot, Anchor::Foot, span(base - 15.2 * u)),
+            sheet(head, Anchor::Head, span(top, u)),
+            sheet(time, Anchor::Time, span(base - 10.5 * fine, fine)),
+            sheet(foot, Anchor::Foot, span(base - 15.2 * u, u)),
         ]
     }
 
@@ -480,7 +488,7 @@ impl Tactical {
     /// 靈動島：和視窗同一套，縮到只剩目前這句的箭頭、斜線和時間軸；展開時上面多一排標籤
     fn sharp_strip(&self, s: &Strip, now: f64, measure: Measure) -> Vec<Sheet> {
         /// 標籤的大小
-        const U: f32 = 1.15;
+        const U: f32 = 1.7;
         let there = self.sharp(now);
         if there <= 0.0 {
             return Vec::new();

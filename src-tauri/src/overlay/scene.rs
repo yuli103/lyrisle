@@ -7,6 +7,7 @@ use super::{
     morph::frost,
     stage::{progress, Extent, Plan, Row, Stage},
     tactical::{self, Tactical, Target},
+    unlock::Unlock,
 };
 use crate::{
     render::{
@@ -66,7 +67,8 @@ pub struct Scene {
     /// 滑鼠在視窗裡的位置
     pub pointer: Option<(f32, f32)>,
     /// 滑鼠上次移動的時間
-    pointed: f64,
+    pub(super) pointed: f64,
+    pub(super) unlock: Unlock,
     pub(super) pressed: Option<(Tool, f64)>,
     /// 正在調字級，工具列換成滑桿
     pub(super) sizing: bool,
@@ -256,6 +258,7 @@ impl Scene {
             ink: rgb(&settings.color).map(Tween::at),
             pointer: None,
             pointed: 0.0,
+            unlock: Unlock::default(),
             pressed: None,
             sizing: false,
             toolbar: Toolbar::default(),
@@ -315,6 +318,7 @@ impl Scene {
         self.toolbar = Toolbar::default();
         self.pressed = None;
         self.sizing = false;
+        self.unlock = Unlock::default();
         self.ghosts.clear();
         self.entering = false;
         self.came = Tween::at(1.0);
@@ -453,6 +457,11 @@ impl Scene {
 
     fn tool_at(&self, at: Option<(f32, f32)>) -> Option<Tool> {
         let (x, y) = at?;
+        if self.settings.locked && !self.settings.fullscreen {
+            // 工具列看不到，只有這個可以按
+            let target = self.unlock.target()?;
+            return target.contains(x, y).then_some(Tool::Unlock);
+        }
         let mut buttons = self.toolbar.buttons.iter();
         buttons.find(|b| b.1.contains(x, y)).map(|b| b.0)
     }
@@ -556,6 +565,7 @@ impl Scene {
                 .iter()
                 .any(|l| l.1.moving(now) || l.2.moving(now))
             || self.tactical.moving(now)
+            || self.unlock.moving(now)
             || match self.settings.mode() {
                 Mode::Island => self.island.moving(now),
                 _ => self.stage.moving(now),
@@ -566,7 +576,7 @@ impl Scene {
     pub fn next_step(&self, now: f64) -> f64 {
         if self.moving(now) {
             0.0 // 畫好後會等螢幕更新，不用自己等；系統的計時不準，會錯過下一次更新
-        } else if self.tracker.playing || self.pressed.is_some() {
+        } else if self.tracker.playing || self.pressed.is_some() || self.unlock.visible() {
             0.030
         } else if self.settings.mode() == Mode::Island {
             0.05 // 滑鼠穿透時收不到通知，要自己看
@@ -1062,7 +1072,11 @@ impl Scene {
             true => (1.0 - shown) * (self.toolbar.rect.h + 24.0) * 0.7,
             false => (1.0 - shown) * 12.0,
         };
+        let whole = Rect::new(0.0, 0.0, self.view.w, self.view.h);
+        let unseen = opacity < 0.5 || arriving < 1.0;
+        self.follow_unlock(text, whole, (self.view.h, false), unseen, now);
         let bar = self.bar(now, shown, lift);
+        let bar = bar.or_else(|| self.unlock_bar(now));
         if arriving < 1.0 {
             // 換樣子的途中是一般樣式，到了再慢慢變成玻璃
             for t in std::mem::take(&mut texts) {

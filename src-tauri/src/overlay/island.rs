@@ -152,7 +152,7 @@ impl Scene {
             // 收起來的時候，碰到螢幕上緣就滑下來
             r.contains(x, y) || y < 6.0 && (r.x - 40.0..r.x + r.w + 40.0).contains(&x)
         });
-        let on = self.on_island();
+        let on = self.on_island() || self.unlock.visible();
         if touched || on {
             self.island.left = now;
             self.island.over.get_or_insert(now);
@@ -483,6 +483,10 @@ impl Scene {
             round: ROUND,
             ..b
         });
+        // 收在螢幕上面時沒有東西可以停
+        let unseen = self.island.tuck.get(now) > 0.0;
+        self.follow_unlock(text, rect, (rect.y + rect.h, true), unseen, now);
+        let bar = bar.or_else(|| self.unlock_bar(now));
 
         let state = self.state(now);
         let strip = Strip {

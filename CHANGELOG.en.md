@@ -10,6 +10,7 @@ English notes start with the first version that has an English interface. Earlie
 - Settings went from five pages to four. The lyrics and window styles are now one Style option, and you can still pick them separately under More settings. The three color sliders appear only after you choose Custom. Shortcuts moved to General, under More settings. Everything you changed before is kept.
 - Changing, searching again, and finding or importing lyrics in the tray menu are now one Change lyrics window. The button on the lyrics still moves to the next match with one click.
 - When a vertical window gets narrow, its buttons wrap into several rows instead of disappearing.
+- You no longer have to go to the tray to unlock: rest the mouse on the window or the island for a moment and an Unlock button appears. Only the button takes clicks, everything else still passes through, and it goes away after a few seconds if you leave it alone.
 
 ## 2.3.0
 

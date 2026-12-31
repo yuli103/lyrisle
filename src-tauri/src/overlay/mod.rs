@@ -9,6 +9,7 @@ mod stage;
 mod tactical;
 #[cfg(test)]
 mod tests;
+mod unlock;
 
 use crate::{
     artwork,
@@ -28,6 +29,7 @@ use crate::{
     App,
 };
 pub use geometry::fit;
+use geometry::Tool;
 use lyrics::{
     demo, lrclib,
     own::Own,
@@ -733,7 +735,9 @@ impl Overlay {
         let locked = self.scene.settings.locked;
         let pointer = match self.mode {
             Mode::Full => self.window.pointer(),
-            Mode::Window => self.window.pointer().filter(|_| !locked),
+            // 鎖定時滑鼠穿透，要自己問，才知道要不要出現解鎖按鈕
+            Mode::Window if locked => self.window.cursor(),
+            Mode::Window => self.window.pointer(),
             // 平常滑鼠會穿透，要自己問；鎖定時也要知道有沒有碰到上緣
             Mode::Island => self.window.cursor(),
         };
@@ -742,15 +746,25 @@ impl Overlay {
         self.screen.draw(&mut self.scene, scale, now);
         self.window.set_click_through(match self.mode {
             Mode::Full => false,
-            Mode::Window => locked,
+            Mode::Window => locked && !self.scene.on_unlock(),
             // 視窗比島大，空白的地方不能擋住後面
-            Mode::Island => !self.scene.on_island(),
+            Mode::Island => !self.scene.on_island() && !self.scene.on_unlock(),
         });
         self.window.set_hits(self.hits(scale, now));
     }
 
     fn hits(&self, scale: f32, now: f64) -> Hits {
         let px = |r: &Rect| Rect::new(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+        if self.scene.settings.locked && !self.scene.settings.fullscreen {
+            // 只有解鎖按鈕收得到滑鼠
+            let tip = |r: Rect| (px(&r), Tool::Unlock.tip(&self.scene.settings));
+            return Hits {
+                buttons: self.scene.unlock.target().into_iter().map(tip).collect(),
+                layout: self.scene.settings.layout,
+                modal: true,
+                ..Default::default()
+            };
+        }
         let bar = &self.scene.toolbar;
         let area = match self.mode {
             Mode::Island => self.scene.island.rect,

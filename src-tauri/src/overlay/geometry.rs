@@ -37,6 +37,8 @@ pub enum Tool {
     Font,
     Next,
     Lock,
+    /// 鎖定時滑鼠停一下才出現的那個，不在工具列上
+    Unlock,
     Fullscreen,
     Exit,
     Settings,
@@ -58,7 +60,7 @@ impl Tool {
             Tool::Earlier => "earlier",
             Tool::Font => "nextFont",
             Tool::Next => "nextVersion",
-            Tool::Lock => "lock",
+            Tool::Lock | Tool::Unlock => "lock",
             Tool::Fullscreen => "fullscreen",
             Tool::Exit => "exitFullscreen",
             Tool::Settings => "settings",
@@ -80,18 +82,22 @@ impl Tool {
         };
         if self == Tool::Lock {
             let text = tr([
-                "鎖定後滑鼠會穿透，按住右鍵仍可拖動；",
-                "Lock: clicks pass through, and you can still drag with the right button. ",
-                "ロック中はクリックが後ろに届きます。右ボタンでドラッグは可能。",
+                "鎖定後滑鼠會穿透，按住右鍵仍可拖動。滑鼠停在歌詞上會出現解鎖按鈕，",
+                "Lock: clicks pass through, and you can still drag with the right button. Rest the mouse on the lyrics for an unlock button. ",
+                "ロック中はクリックが後ろに届きます。右ボタンでドラッグは可能。歌詞の上でマウスを止めると解除ボタンが出ます。",
             ]);
             let how = match keys {
                 "" => tr([
-                    "點系統匣圖示解鎖",
-                    "Click the tray icon to unlock",
-                    "解除は通知領域のアイコンをクリック",
+                    "也可以點系統匣圖示",
+                    "The tray icon also unlocks",
+                    "通知領域のアイコンでも解除できます",
                 ])
                 .to_string(),
-                _ => say!("按 {keys} 解鎖", "{keys} unlocks", "解除は {keys}"),
+                _ => say!(
+                    "也可以按 {keys}",
+                    "{keys} also unlocks",
+                    "{keys} でも解除できます"
+                ),
             };
             return format!("{text}{how}");
         }
@@ -127,6 +133,7 @@ impl Tool {
             ]),
             // 說明要接著寫怎麼解鎖，在 tip 裡
             Tool::Lock => "",
+            Tool::Unlock => tr(["解鎖歌詞", "Unlock the lyrics", "ロックを解除"]),
             Tool::Fullscreen => tr([
                 "全螢幕，也可以在歌詞上連按兩下",
                 "Full screen, or double-click the lyrics",
@@ -166,6 +173,9 @@ impl Tool {
             }
             Tool::Lock => {
                 r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#
+            }
+            Tool::Unlock => {
+                r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>"#
             }
             Tool::Fullscreen => {
                 r#"<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>"#

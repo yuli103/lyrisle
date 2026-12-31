@@ -4,7 +4,7 @@ use super::{adjust_lead, geometry::Tool, morph, scene::Scene, wanted_layout, Oth
 use crate::{
     render::{
         lang,
-        painter::{Anchor, Mark, Picture, Rect, Text},
+        painter::{Anchor, Bar, Mark, Picture, Rect, Text},
         testing::{back, save, Bench},
         tween::Tween,
     },
@@ -946,7 +946,9 @@ fn the_island_opens_under_the_mouse_and_never_jumps() {
         assert!((r.x + r.w / 2.0 - 390.0).abs() < 0.01, "要一直在正中間");
         assert_eq!(p.frame.unwrap().0.w, r.w);
         // 按鈕不能比邊框早出現，也不能比邊框晚走
-        if let Some(bar) = p.bar.as_ref().filter(|b| b.opacity > 0.05) {
+        // 鎖定時的解鎖按鈕本來就在島的外面
+        let inside = |b: &&Bar| b.opacity > 0.05 && b.buttons.len() > 1;
+        if let Some(bar) = p.bar.as_ref().filter(inside) {
             let b = bar.rect;
             assert!(
                 b.x >= r.x && b.x + b.w <= r.x + r.w && b.y > r.y && r.h > 60.0,
@@ -2303,6 +2305,129 @@ fn the_text_size_button_turns_into_a_slider() {
             assert!(!s.sizing());
         }
     }
+}
+
+/// 鎖定時停一下才出現解鎖按鈕，只有它點得到
+#[test]
+fn resting_on_locked_lyrics_offers_an_unlock_button() {
+    let bench = &mut Bench::new();
+    let base = Settings {
+        locked: true,
+        ..settings(Layout::Classic, false)
+    };
+    let modes = [
+        ("window", (900, 300), base.clone()),
+        ("low", (300, 50), base.clone()),
+        (
+            "narrow",
+            (96, 400),
+            Settings {
+                layout: Layout::Mincho,
+                ..base.clone()
+            },
+        ),
+        (
+            "island",
+            (780, 300),
+            Settings {
+                island: true,
+                ..base
+            },
+        ),
+    ];
+    for (look, soft, tactical) in [
+        ("tactical", false, true),
+        ("soft", true, true),
+        ("glass", false, false),
+    ] {
+        for (name, size, set) in &modes {
+            let set = Settings {
+                soft,
+                tactical,
+                ..set.clone()
+            };
+            let mut s = scene(set, Status::Ok, demo::lines());
+            let mut now = START;
+            let mut wait = |bench: &Bench, s: &mut Scene, at: Option<(f32, f32)>, long: f64| {
+                let end = now + long;
+                while now < end {
+                    now += 0.05;
+                    s.point(at, now);
+                    s.picture(&bench.painter.text, *size, 1.0, false, now);
+                }
+                now
+            };
+            let middle = (size.0 as f32 / 2.0, if name == &"low" { 4.0 } else { 16.0 });
+            wait(bench, &mut s, None, 1.0);
+            // 經過、或一直在動，都不會出現
+            wait(bench, &mut s, Some(middle), 0.5);
+            assert!(!s.unlock.visible(), "{name}");
+            for i in 0..30 {
+                wait(
+                    bench,
+                    &mut s,
+                    Some((middle.0 + (i % 2) as f32 * 9.0, middle.1)),
+                    0.1,
+                );
+            }
+            assert!(!s.unlock.visible(), "{name}");
+            let t = wait(bench, &mut s, Some(middle), 1.2);
+            let rect = s.unlock.target().unwrap_or_else(|| panic!("{look} {name}"));
+            assert!(rect.x >= 0.0 && rect.x + rect.w <= size.0 as f32);
+            assert!(rect.y >= 0.0 && rect.y + rect.h <= size.1 as f32);
+            // 按鈕以外的地方還是穿透
+            assert!(!s.on_unlock() && !s.on_island());
+            assert_eq!(s.press(middle, t), None);
+            assert_eq!(s.release(Some(middle)), None);
+            let picture = s.picture(&bench.painter.text, *size, 1.0, false, t);
+            let photo = back(*size, |_, _| [30, 36, 58]);
+            save(
+                &format!("unlock-{look}-{name}"),
+                *size,
+                &bench.render(&photo, &picture),
+            );
+            let key = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            // 停在上面就不會收起來
+            let t = wait(bench, &mut s, Some(key), 5.0);
+            assert!(s.on_unlock(), "{look} {name}");
+            assert_eq!(s.press(key, t), None);
+            assert_eq!(s.release(Some(key)), Some("lock"));
+            // 沒去按就收起來，離開再回來才會再出現
+            wait(bench, &mut s, Some(middle), 4.0);
+            assert!(!s.unlock.visible() && !s.on_unlock(), "{name}");
+            wait(bench, &mut s, None, 1.0);
+            wait(bench, &mut s, Some(middle), 1.5);
+            assert!(s.unlock.visible(), "{name}");
+            // 解鎖後就不見了
+            s.settings.locked = false;
+            wait(bench, &mut s, Some(middle), 0.2);
+            assert!(!s.unlock.visible());
+        }
+    }
+}
+
+#[test]
+fn an_unlock_button_under_the_mouse_cannot_be_clicked_by_accident() {
+    let bench = &Bench::new();
+    let set = Settings {
+        locked: true,
+        ..settings(Layout::Classic, false)
+    };
+    let mut s = scene(set, Status::Ok, demo::lines());
+    let look = |s: &mut Scene, at: (f32, f32), from: f64| {
+        for i in 0..30 {
+            let now = START + from + i as f64 * 0.05;
+            s.point(Some(at), now);
+            s.picture(&bench.painter.text, (900, 300), 1.0, false, now);
+        }
+    };
+    let under = (850.0, 276.0);
+    look(&mut s, under, 0.0);
+    assert!(s.unlock.visible() && !s.on_unlock());
+    // 移開再回來才算
+    look(&mut s, (450.0, 200.0), 1.5);
+    look(&mut s, under, 3.0);
+    assert!(s.on_unlock());
 }
 
 /// 會真的在螢幕左上角開一個小視窗幾秒鐘，所以平常不跑：

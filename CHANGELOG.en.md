@@ -2,7 +2,7 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
-## Unreleased
+## 2.3.0
 
 - The Settings window is simpler. Each page lists the common settings first and keeps the rest under More settings, with shorter notes. Window and About are now one page called General, and the two cover switches are now one Album cover setting under Appearance. Every setting is still there and keeps its value.
 - You can now change the keyboard shortcuts. On the new Shortcuts page in Settings, click one and press the new keys, use × to turn it off, or restore all the defaults. Shortcuts used by another app are marked. Menus and button tips show the new keys.

@@ -75,15 +75,18 @@ The installer is not code-signed, so Windows may show a warning. Click "More inf
 | Action | How |
 |---|---|
 | Move | Drag with the right mouse button, even when locked |
-| Resize | Drag the bottom-right corner |
+| Split the screen | Drag the window with either mouse button to the left or right side, a corner or the top of the screen |
+| Resize | Drag any side or corner |
 | Full screen | `Ctrl+Alt+F`, `Esc` to leave |
 | Island mode | `Ctrl+Alt+I` |
 | Lock / unlock | `Ctrl+Alt+L`, or click the tray icon |
 | Show / hide | `Ctrl+Alt+H` |
 | Larger / smaller text | `Ctrl+Alt+=` / `Ctrl+Alt+-` |
 | Lyrics 0.1 s earlier / later | `Ctrl+Alt+.` / `Ctrl+Alt+,` |
-| Change language | Settings > Window > Language |
+| Change language | Settings > General > Language |
 | Everything else | Right-click the tray icon and choose Settings |
+
+These are the default keys. You can change them or turn them off in Settings > Shortcuts.
 
 ## Questions
 

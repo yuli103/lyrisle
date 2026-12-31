@@ -780,6 +780,11 @@ mod tests {
     #[test]
     #[ignore]
     fn real_card() {
+        use windows::Win32::UI::HiDpi::{
+            SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        };
+        // 螢幕有縮放時，座標才不會被系統換算過
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let look = || Look {
             fonts: concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").into(),
             main: false,

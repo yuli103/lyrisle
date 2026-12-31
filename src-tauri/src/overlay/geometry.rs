@@ -350,6 +350,8 @@ pub struct Credit {
 
 /// 小視窗的封面和歌詞之間，收放按鈕放在這裡
 const GAP: f32 = 28.0;
+/// 小視窗收放封面的按鈕多厚
+const FOLD: f32 = 16.0;
 /// 比這個還矮的視窗放不下戰術介面的時間軸
 pub const LOW: f32 = 70.0;
 /// 浮動的工具列：圓角、離螢幕下緣多遠
@@ -524,7 +526,16 @@ impl View {
 
     /// 戰術介面：上緣放得下一排標籤
     pub fn headed(&self) -> bool {
-        self.strips && !self.full && self.h >= 160.0 && (self.w > 240.0 || !self.vertical)
+        self.strips && !self.full && self.h >= 160.0 && !(self.vertical && self.small())
+    }
+
+    /// 上緣那排標籤到哪裡為止，照 tactical.rs 和 soft.rs 畫的大小
+    fn header(&self) -> f32 {
+        if self.soft {
+            30.0
+        } else {
+            24.0
+        }
     }
 
     /// 戰術介面：下緣的時間軸上面，還放得下時間和第幾句
@@ -539,9 +550,10 @@ impl View {
         }
         if self.vertical {
             // 讓開上面那排標籤，和標籤下面指著目前這句的記號
-            let top = match (self.headed(), self.soft) {
-                (true, true) => 38.0,
-                (true, _) => 32.0,
+            let top = match (self.headed(), self.unlocked) {
+                // 收放封面的按鈕排在標籤下面
+                (true, true) => self.header() + FOLD + 8.0,
+                (true, _) => self.header() + 8.0,
                 _ => 26.0,
             };
             return if self.small() {
@@ -571,6 +583,9 @@ impl View {
         };
         // 字不能碰到時間軸
         let foot = match self.strips && self.h >= LOW {
+            // 戰術介面的時間和第幾句寫在時間軸的上面，戰術玻璃的和時間軸同一排
+            true if self.footed() && !self.soft && self.unlocked => 32.0,
+            true if self.footed() && !self.soft => 22.0,
             true if self.footed() => 18.0,
             true => 9.0,
             false => 0.0,
@@ -850,7 +865,12 @@ impl View {
         let (thick, long, edge) = if self.full {
             (36.0, 72.0, 8.0)
         } else {
-            (16.0, 40.0, 1.0)
+            // 直式的上緣是標籤，排在它下面
+            let edge = match above && self.vertical && self.headed() {
+                true => self.header(),
+                false => 1.0,
+            };
+            (FOLD, 40.0, edge)
         };
         let room = self.room();
         // 小視窗的邊緣太窄時會蓋到歌詞，只能從設定收放
@@ -1129,6 +1149,43 @@ mod tests {
             }
         }
         assert!(shown[0] > 500 && shown[1] > 500, "{shown:?}");
+    }
+
+    #[test]
+    fn labels_never_touch_the_lyrics_or_the_cover_button() {
+        let (mut folds, mut feet) = (0, 0);
+        for (w, h) in (250..1300)
+            .step_by(15)
+            .flat_map(|w| (160..1000).step_by(20).map(move |h| (w as f32, h as f32)))
+        {
+            for i in 0..8 {
+                let view = View {
+                    w,
+                    h,
+                    vertical: i & 1 > 0,
+                    unlocked: i & 2 > 0,
+                    soft: i & 4 > 0,
+                    strips: true,
+                    ..Default::default()
+                };
+                let (stage, bar) = (view.stage(), view.toolbar(&values(), &measure));
+                if view.headed() {
+                    assert!(stage.y >= view.header(), "{view:?}");
+                    if let Some(rect) = view.fold_button().filter(|_| view.above()) {
+                        folds += 1;
+                        assert!(rect.y >= view.header() && rect.y + rect.h <= stage.y);
+                    }
+                }
+                if view.footed() {
+                    feet += 1;
+                    let floor = if view.unlocked { bar.rect.y } else { h };
+                    let high = if view.soft { 16.0 } else { 31.0 };
+                    let end = stage.y + stage.h;
+                    assert!(end <= floor - high, "{view:?} {end} {floor}");
+                }
+            }
+        }
+        assert!(folds > 100 && feet > 100);
     }
 
     #[test]

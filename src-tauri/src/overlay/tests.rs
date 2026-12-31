@@ -94,6 +94,33 @@ fn shot(bench: &mut Bench, scene: &mut Scene, name: &str, css: (u32, u32), scale
     save(name, size, &bench.render(&photo, &picture));
 }
 
+/// 歌詞很長、視窗很窄時，標籤和收放封面的按鈕不能疊在歌詞上
+#[test]
+fn previews_of_the_labels_around_long_lyrics() {
+    let bench = &mut Bench::new();
+    for (look, soft) in [("tactical", false), ("soft", true)] {
+        for (name, layout, size) in [
+            ("wide", Layout::Classic, (700, 300)),
+            ("tall-330", Layout::Mincho, (330, 760)),
+            ("tall-640", Layout::Mincho, (640, 900)),
+        ] {
+            let set = Settings {
+                soft,
+                ..settings(layout, false)
+            };
+            let mut s = scene(set, Status::Ok, demo::lines());
+            shot(
+                bench,
+                &mut s,
+                &format!("labels-{look}-{name}"),
+                size,
+                1.25,
+                17.0,
+            );
+        }
+    }
+}
+
 #[test]
 fn previews() {
     let bench = &mut Bench::new();

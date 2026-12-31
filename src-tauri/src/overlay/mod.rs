@@ -432,7 +432,10 @@ impl Overlay {
             self.split = self.window.snapped();
         }
         self.mode = mode;
-        self.window.set_snappable(mode == Mode::Window);
+        // 回到小視窗時，等放好位置才打開，途中的位置才不會被記下來
+        if mode != Mode::Window {
+            self.window.set_snappable(false);
+        }
         crate::drag::pause(mode != Mode::Window);
         // 靈動島一律橫式，直式的標點要換回來
         self.shown = None;
@@ -453,6 +456,7 @@ impl Overlay {
             }
         };
         self.leap(to, now);
+        self.window.set_snappable(mode == Mode::Window);
         if mode == Mode::Full {
             self.window.raise();
         }

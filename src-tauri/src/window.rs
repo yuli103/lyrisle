@@ -163,6 +163,8 @@ struct Dock {
     normal: Option<Bounds>,
     /// 還在拖，先不要記位置
     dragging: bool,
+    /// 程式正在分幾步移動視窗，中間的位置不算數
+    placing: u32,
 }
 
 type Shared<T> = Arc<Mutex<T>>;
@@ -379,7 +381,20 @@ impl Window {
         if self.bounds() == Some(bounds) {
             return Ok(());
         }
+        lock(&self.dock).placing += 1;
         self.unzoom();
+        let done = self.put_in_steps(bounds);
+        lock(&self.dock).placing -= 1;
+        self.check_settled();
+        done
+    }
+
+    /// 請視窗的執行緒看一次停在哪裡
+    fn check_settled(&self) {
+        let _ = unsafe { PostMessageW(Some(self.hwnd()), SETTLED, WPARAM(0), LPARAM(0)) };
+    }
+
+    fn put_in_steps(&self, bounds: Bounds) -> Result<()> {
         let flags = SWP_NOZORDER | SWP_NOACTIVATE;
         let (width, height) = (bounds.width as i32, bounds.height as i32);
         // 先移動再改大小：移到縮放比例不同的螢幕時，會自動調整一次大小
@@ -468,7 +483,7 @@ impl Window {
             let _ = self.put(to);
         }
         lock(&self.dock).dragging = false;
-        let _ = unsafe { PostMessageW(Some(self.hwnd()), SETTLED, WPARAM(0), LPARAM(0)) };
+        self.check_settled();
     }
 
     /// 目前在哪個螢幕上
@@ -974,39 +989,35 @@ impl State {
         Some(LRESULT(0))
     }
 
-    /// 停下來了。一般的位置要記住，貼齊的不用
+    /// 停下來了。一般的位置要記住，貼齊的不用，靈動島和全螢幕也不用
     fn settle(&self, hwnd: HWND) {
-        let Some(now) = bounds(hwnd).filter(|_| unsafe { IsWindowVisible(hwnd).as_bool() }) else {
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+        let shown = unsafe { IsWindowVisible(hwnd).as_bool() };
+        let Some(now) = bounds(hwnd).filter(|_| shown && style & SNAPPABLE.0 != 0) else {
             return;
         };
         let snapped = snapped(hwnd, &self.dock).is_some();
         let mut dock = lock(&self.dock);
-        if dock.dragging {
+        if dock.dragging || dock.placing > 0 {
             return;
         }
-        let held = dock.held.filter(|h| *h != now);
-        if held.is_some() {
-            dock.held = None;
-        }
+        let left = dock.held.take_if(|h| *h != now);
         if snapped {
             return;
         }
-        // 靈動島和全螢幕不算
-        if unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32 & SNAPPABLE.0 != 0 {
-            let same = |h: Bounds| (h.width, h.height) == (now.width, now.height);
-            // 自己放到分割位置的，系統不知道原本多大，拖出來要自己變回去
-            if let (true, Some(normal)) = (held.is_some_and(same), dock.normal) {
-                drop(dock);
-                let mut at = POINT::default();
-                let _ = unsafe { GetCursorPos(&mut at) };
-                let to = pulled_out(now, normal, (at.x, at.y));
-                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
-                let (w, h) = (to.width as i32, to.height as i32);
-                let _ = unsafe { SetWindowPos(hwnd, None, to.x, to.y, w, h, flags) };
-                return;
-            }
-            dock.normal = Some(now);
+        let same = |h: Bounds| (h.width, h.height) == (now.width, now.height);
+        // 自己放到分割位置的，系統不知道原本多大，拖出來要自己變回去
+        if let (true, Some(normal)) = (left.is_some_and(same), dock.normal) {
+            drop(dock);
+            let mut at = POINT::default();
+            let _ = unsafe { GetCursorPos(&mut at) };
+            let to = pulled_out(now, normal, (at.x, at.y));
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+            let (w, h) = (to.width as i32, to.height as i32);
+            let _ = unsafe { SetWindowPos(hwnd, None, to.x, to.y, w, h, flags) };
+            return;
         }
+        dock.normal = Some(now);
         drop(dock);
         (self.handlers.settled)(now);
     }
@@ -1404,7 +1415,7 @@ mod tests {
         assert_eq!(Hits::default().at(2, 100, size), Spot::Drag);
     }
 
-    /// 用滑鼠拖到螢幕邊緣要能和其他視窗分割。會動到滑鼠，大約五秒，所以平常不跑：
+    /// 用滑鼠拖到螢幕邊緣要能和其他視窗分割。會動到滑鼠，大約十五秒，所以平常不跑：
     /// cargo test --lib real_snap -- --ignored --nocapture
     #[test]
     #[ignore]
@@ -1412,13 +1423,13 @@ mod tests {
         use std::time::Duration;
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-            MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
-            MOUSE_EVENT_FLAGS,
+            MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
+            MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MOUSE_EVENT_FLAGS,
         };
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
-        let mouse = |dwFlags: MOUSE_EVENT_FLAGS| unsafe {
+        let mouse = |flags: MOUSE_EVENT_FLAGS| unsafe {
             let mi = MOUSEINPUT {
-                dwFlags,
+                dwFlags: flags,
                 ..Default::default()
             };
             let input = INPUT {
@@ -1429,10 +1440,10 @@ mod tests {
         };
         // 貼齊後系統會問另一邊要放什麼，按 Esc 關掉
         let escape = || unsafe {
-            for dwFlags in [Default::default(), KEYEVENTF_KEYUP] {
+            for flags in [Default::default(), KEYEVENTF_KEYUP] {
                 let ki = KEYBDINPUT {
                     wVk: VK_ESCAPE,
-                    dwFlags,
+                    dwFlags: flags,
                     ..Default::default()
                 };
                 let input = INPUT {
@@ -1442,10 +1453,10 @@ mod tests {
                 SendInput(&[input], size_of::<INPUT>() as i32);
             }
         };
-        let drag = |from: (i32, i32), to: (i32, i32)| unsafe {
+        let drag_with = |down, up, from: (i32, i32), to: (i32, i32)| unsafe {
             SetCursorPos(from.0, from.1).unwrap();
             wait(60);
-            mouse(MOUSEEVENTF_LEFTDOWN);
+            mouse(down);
             wait(60);
             for i in 1..=20 {
                 let at = |a: i32, b: i32| a + (b - a) * i / 20;
@@ -1454,16 +1465,18 @@ mod tests {
                 wait(12);
             }
             wait(250);
-            mouse(MOUSEEVENTF_LEFTUP);
+            mouse(up);
             wait(700);
         };
+        let drag = |from, to| drag_with(MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, from, to);
+        let right_drag = |from, to| drag_with(MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, from, to);
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let (sender, settled) = mpsc::channel();
         let window = Window::create(move || Handlers {
             mouse: Box::new(|_| {}),
             command: Box::new(|_| {}),
             moved: Box::new(|_| {}),
-            settled: Box::new(move |b| drop(sender.send(b))),
+            settled: Box::new(move |b| sender.send(b).unwrap_or_default()),
             hidden: Box::new(|| {}),
         })
         .unwrap();
@@ -1507,18 +1520,40 @@ mod tests {
         assert_eq!(settled.try_iter().last(), Some(out));
 
         // 右鍵拖到右邊，再用左鍵拖出來
-        window.drop_at(full.x + full.width as i32 - 1, center.1);
+        crate::drag::watch(window.clone());
         wait(300);
+        let right_edge = (full.x + full.width as i32 - 1, center.1);
+        right_drag(middle(out), right_edge);
         let right = window.bounds().unwrap();
-        assert_eq!(
-            Some(right),
-            monitor.snap(full.x + full.width as i32 - 1, center.1)
-        );
+        println!("右鍵貼齊 {right:?}");
+        assert_eq!(Some(right), monitor.snap(right_edge.0, right_edge.1));
         assert_eq!(window.snapped(), Some(right));
-        assert_eq!(settled.try_iter().last(), None);
+        assert_eq!(settled.try_iter().last(), None, "貼齊的位置不能記");
         drag(middle(right), center);
+        let out = window.bounds().unwrap();
+        assert_eq!(size(out), size(start));
+        assert_eq!(window.snapped(), None);
+        assert_eq!(settled.try_iter().last(), Some(out));
+
+        // 右鍵拖到左邊，再用右鍵拖出來
+        right_drag(middle(out), (full.x, center.1));
+        let left = window.snapped().expect("右鍵沒有貼齊左邊");
+        right_drag(middle(left), center);
         assert_eq!(size(window.bounds().unwrap()), size(start));
         assert_eq!(window.snapped(), None);
+
+        // 從全螢幕回到分割的位置
+        settled.try_iter().last();
+        window.set_snappable(false);
+        window.put(full).unwrap();
+        window.hold_at(Some(left));
+        window.put(left).unwrap();
+        window.set_snappable(true);
+        wait(300);
+        assert_eq!(window.snapped(), Some(left));
+        assert_eq!(settled.try_iter().last(), None, "回到分割的位置也不能記");
+        drag(middle(left), center);
+        assert_eq!(size(window.bounds().unwrap()), size(start));
 
         // 從邊緣縮放
         let now = window.bounds().unwrap();

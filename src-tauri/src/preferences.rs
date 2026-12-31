@@ -641,35 +641,38 @@ fn view(
         ),
     ];
 
-    let mut keyboard: Vec<Item> = hotkeys::HOTKEYS
-        .iter()
-        .map(|(name, _, label)| {
-            let keys = hotkeys::keys(s, name);
-            let note = match taken.contains(name) && !keys.is_empty() {
-                true => tr([
-                    "被其他程式占用，請換一組。",
-                    "Used by another app. Pick another one.",
-                    "ほかのアプリが使用中です。別のキーにしてください。",
-                ]),
-                false => "",
-            };
-            item(
-                tr(*label),
-                note,
-                Control::Keys {
-                    key: format!("{HOTKEY}{name}"),
-                    text: keys.into(),
-                },
-            )
-        })
-        .collect();
+    let how = item(
+        "",
+        tr([
+            "點一組，再按新的按鍵。",
+            "Click one, then press the new keys.",
+            "選んでから、新しいキーを押します。",
+        ]),
+        Control::Options(Vec::new()),
+    );
+    let mut keyboard = vec![how];
+    keyboard.extend(hotkeys::HOTKEYS.iter().map(|(name, _, label)| {
+        let keys = hotkeys::keys(s, name);
+        let note = match taken.contains(name) && !keys.is_empty() {
+            true => tr([
+                "被其他程式占用，請換一組。",
+                "Used by another app. Pick another one.",
+                "ほかのアプリが使用中です。別のキーにしてください。",
+            ]),
+            false => "",
+        };
+        item(
+            tr(*label),
+            note,
+            Control::Keys {
+                key: format!("{HOTKEY}{name}"),
+                text: keys.into(),
+            },
+        )
+    }));
     keyboard.push(item(
         tr(["全部", "All", "すべて"]),
-        tr([
-            "點一組，再按新的按鍵；要有 Ctrl、Alt、Shift 其中兩個。",
-            "Click one, then press new keys with two of Ctrl, Alt and Shift.",
-            "選んでから新しいキーを押します。Ctrl、Alt、Shift のうち二つが必要です。",
-        ]),
+        "",
         actions(&[(
             tr(["恢復預設", "Restore defaults", "既定に戻す"]),
             "resetHotkeys",

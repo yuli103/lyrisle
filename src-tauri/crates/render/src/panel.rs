@@ -491,6 +491,8 @@ fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -
                     spot: Spot::Item(i, 0),
                 });
             }
+            // 只有說明的一列，不留控制項的高度
+            Control::Options(choices) if choices.is_empty() && item.label.is_empty() => y -= HIGH,
             Control::Options(choices) => {
                 let mut x = CONTROL;
                 for (k, choice) in choices.iter().enumerate() {

@@ -77,7 +77,7 @@ pub struct Hits {
     pub bar: Option<Rect>,
     /// 工具列上的歌名，可以抓著拖曳
     pub song: Option<Rect>,
-    pub buttons: Vec<(Rect, &'static str)>,
+    pub buttons: Vec<(Rect, String)>,
     pub grip: Rect,
     pub layout: Layout,
     /// 占滿螢幕，不能拖曳
@@ -777,7 +777,7 @@ impl State {
             send(TTM_DELTOOLW, &tool(id));
         }
         for (id, (r, text)) in hits.buttons.iter().enumerate() {
-            let text = HSTRING::from(*text);
+            let text = HSTRING::from(text);
             let tool = TTTOOLINFOW {
                 rect: RECT {
                     left: r.x as i32,

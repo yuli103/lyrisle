@@ -1,15 +1,15 @@
 //! 設定視窗裡有哪些設定，以及改了之後怎麼套用。視窗本身在 render/panel.rs。
 
 use crate::{
-    autostart,
+    autostart, hotkeys,
     overlay::{rgb, Report},
     render::{
         lang::{tr, LANGS},
-        panel::{Choice, Control, Item, Panel, Row, Tab, View},
+        panel::{Choice, Control, Item, Panel, Row, Tab, View, LISTENED, LISTENING},
         say,
     },
     settings::{self, clamp_lead, Settings},
-    tray, App,
+    App,
 };
 use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager};
@@ -130,6 +130,9 @@ pub struct Preferences {
     unfolded: Mutex<Vec<String>>,
 }
 
+/// 快捷鍵的設定，後面接動作的名稱
+const HOTKEY: &str = "hotkey:";
+
 /// 展開或收起「更多設定」的 id 開頭。沒有等號，才不會和設定混在一起
 const FOLD: &str = "more:";
 
@@ -159,6 +162,7 @@ pub fn open(app: AppHandle) {
                 Err(e) => return eprintln!("無法顯示設定視窗：{e}"),
             }
         };
+        let mut listening = false;
         while let Ok(first) = picks.recv() {
             // 拖滑桿時會來得比套用快，只留同一項最新的
             let mut ids = vec![first];
@@ -170,11 +174,26 @@ pub fn open(app: AppHandle) {
                 ids.push(id);
             }
             for id in ids {
-                match id.strip_prefix(FOLD) {
-                    Some(tab) => fold(&app, tab),
-                    None => crate::on_menu(&app, &id),
+                match (id.strip_prefix(FOLD), id.as_str()) {
+                    (Some(tab), _) => fold(&app, tab),
+                    (_, LISTENING) => {
+                        hotkeys::pause(&app);
+                        listening = true;
+                        continue;
+                    }
+                    (_, LISTENED) => {}
+                    _ => crate::on_menu(&app, &id),
+                }
+                if id == LISTENED || id.starts_with(HOTKEY) {
+                    hotkeys::register(&app);
+                    listening = false;
+                    refresh(&app);
                 }
             }
+        }
+        // 還在等按鍵就關掉視窗，快捷鍵要還回去
+        if listening {
+            hotkeys::register(&app);
         }
     });
 }
@@ -251,7 +270,10 @@ pub fn choose(s: &mut Settings, hsl: &mut [f64; 3], key: &str, value: &str) -> b
         "maxLines" => s.max_lines = number as usize,
         "motion" => s.motion = value.into(),
         "otherFullscreen" => s.other_fullscreen = value.into(),
-        _ => return false,
+        _ => {
+            let name = key.strip_prefix(HOTKEY);
+            return name.is_some_and(|name| hotkeys::set(s, name, value));
+        }
     }
     true
 }
@@ -352,7 +374,6 @@ fn view(
         text,
         track: Vec::new(),
     };
-    let keys = |id: &str| tray::hotkey(id, taken);
 
     let mut colors: Vec<Choice> = COLORS
         .iter()
@@ -401,13 +422,7 @@ fn view(
         ),
         item(
             tr(["字級", "Text size", "文字サイズ"]),
-            &say!(
-                "放大 {}，縮小 {}",
-                "Larger {}, smaller {}",
-                "大きく {}、小さく {}",
-                keys("bigger"),
-                keys("smaller")
-            ),
+            "",
             slider(
                 "fontSize",
                 (settings::MIN_FONT as f64, settings::MAX_FONT as f64, 2.0),
@@ -487,12 +502,11 @@ fn view(
     let island = vec![
         item(
             tr(["固定到螢幕正上方", "Pin to top", "画面上端に固定"]),
-            &say!(
-                "只顯示目前這句，滑鼠移上去會展開。{}",
-                "Shows only the current line. Hover to expand it. {}",
-                "今の一行だけを表示。マウスで広がります。{}",
-                keys("island")
-            ),
+            tr([
+                "只顯示目前這句，滑鼠移上去會展開。",
+                "Shows only the current line. Hover to expand it.",
+                "今の一行だけを表示。マウスで広がります。",
+            ]),
             switch("island", s.island),
         ),
         item(
@@ -557,13 +571,11 @@ fn view(
         ),
         item(
             tr(["這首歌的時間", "This song", "この曲の時間"]),
-            &say!(
-                "只調這首。提前 {}，延後 {}",
-                "Remembered for each song. Earlier {}, later {}",
-                "曲ごとに記憶します。早く {}、遅く {}",
-                keys("earlier"),
-                keys("later")
-            ),
+            tr([
+                "每首歌分開記住。",
+                "Remembered for each song.",
+                "曲ごとに記憶します。",
+            ]),
             actions(&[
                 (
                     tr(["提前 0.1 秒", "0.1 s earlier", "0.1 秒早く"]),
@@ -629,6 +641,41 @@ fn view(
         ),
     ];
 
+    let mut keyboard: Vec<Item> = hotkeys::HOTKEYS
+        .iter()
+        .map(|(name, _, label)| {
+            let keys = hotkeys::keys(s, name);
+            let note = match taken.contains(name) && !keys.is_empty() {
+                true => tr([
+                    "被其他程式占用，請換一組。",
+                    "Used by another app. Pick another one.",
+                    "ほかのアプリが使用中です。別のキーにしてください。",
+                ]),
+                false => "",
+            };
+            item(
+                tr(*label),
+                note,
+                Control::Keys {
+                    key: format!("{HOTKEY}{name}"),
+                    text: keys.into(),
+                },
+            )
+        })
+        .collect();
+    keyboard.push(item(
+        tr(["全部", "All", "すべて"]),
+        tr([
+            "點一組，再按新的按鍵；要有 Ctrl、Alt、Shift 其中兩個。",
+            "Click one, then press new keys with two of Ctrl, Alt and Shift.",
+            "選んでから新しいキーを押します。Ctrl、Alt、Shift のうち二つが必要です。",
+        ]),
+        actions(&[(
+            tr(["恢復預設", "Restore defaults", "既定に戻す"]),
+            "resetHotkeys",
+        )]),
+    ));
+
     let mut general = vec![
         item(
             tr(["語言", "Language", "言語"]),
@@ -637,12 +684,11 @@ fn view(
         ),
         item(
             tr(["永遠在最上層", "Always on top", "常に手前に表示"]),
-            &say!(
-                "關掉後被蓋住時，用 {} 叫回來。",
-                "When off, bring covered lyrics back with {}.",
-                "オフのとき、隠れた歌詞は {} で呼び戻せます。",
-                keys("visible")
-            ),
+            tr([
+                "關掉後被蓋住時，從系統匣叫回來。",
+                "When off, bring covered lyrics back from the tray.",
+                "オフのとき、隠れた歌詞は通知領域から呼び戻せます。",
+            ]),
             switch("alwaysOnTop", s.always_on_top),
         ),
     ];
@@ -699,6 +745,7 @@ fn view(
                 folded(words, more_words, "words", unfolded("words")),
             ),
             tab(tr(["靈動島", "Island", "アイランド"]), island),
+            tab(tr(["快捷鍵", "Shortcuts", "キー操作"]), keyboard),
             tab(tr(["一般", "General", "一般"]), general),
         ],
     }
@@ -874,6 +921,7 @@ mod tests {
                 "translation",
                 "roman",
                 "island",
+                "resetHotkeys",
                 "alwaysOnTop",
                 "autostart",
                 "resetPosition",
@@ -881,6 +929,26 @@ mod tests {
                 "update"
             ]
         );
+    }
+
+    #[test]
+    fn every_hotkey_can_be_changed_and_turned_off() {
+        let mut s = Settings::default();
+        let shown = |s: &Settings| -> Vec<(String, String)> {
+            let keys = |c: &Control| match c {
+                Control::Keys { key, text } => Some((key.clone(), text.clone())),
+                _ => None,
+            };
+            controls(&sample(s)).filter_map(keys).collect()
+        };
+        let all = shown(&s);
+        assert_eq!(all.len(), hotkeys::HOTKEYS.len());
+        for (i, (key, _)) in all.iter().enumerate() {
+            for new in [format!("Ctrl+Shift+F{}", i + 1), String::new()] {
+                assert!(choose(&mut s, &mut [0.0; 3], key, &new));
+                assert_eq!(shown(&s)[i], (key.clone(), new));
+            }
+        }
     }
 
     #[test]

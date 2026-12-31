@@ -35,6 +35,7 @@ cd src-tauri && cargo test --workspace
 | `src-tauri/src/media.rs` | 讀取 Windows 系統媒體控制（SMTC），並分辨瀏覽器裡的 YouTube Music 和一般影片 |
 | `src-tauri/src/window.rs` | 視窗本身：位置、拖曳、縮放、滑鼠穿透 |
 | `src-tauri/src/drag.rs` | 按住右鍵拖動視窗 |
+| `src-tauri/src/hotkeys.rs` | 快捷鍵：預設值、使用者改過的，以及向系統登記 |
 | `src-tauri/src/tray.rs` | 系統匣選單 |
 | `src-tauri/src/preferences.rs` | 設定視窗裡有哪些設定，以及怎麼套用 |
 | `src-tauri/src/finder.rs` | 「找歌詞」視窗：手動搜尋和匯入 LRC 檔 |

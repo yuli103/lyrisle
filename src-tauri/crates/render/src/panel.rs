@@ -6,6 +6,7 @@ use crate::{
     field::{self, Field},
     fonts::{self, Fonts},
     frame::{self, Behind, Content},
+    lang::tr,
     painter::{Mark, Painter, Picture, Place, Rect, Sheet, GROUND, INK, WHITE},
     say,
     surface::Surface,
@@ -52,6 +53,12 @@ const KNOB: f32 = 16.0;
 const ROW: f32 = 50.0;
 const INSET: f32 = 12.0;
 
+/// 等使用者按快捷鍵時和等完時送出，這中間全域的快捷鍵要先放開
+pub const LISTENING: &str = "listening";
+pub const LISTENED: &str = "listened";
+/// 快捷鍵那一格多寬
+const KEYS: f32 = 230.0;
+
 /// 選到時送出 id。有顏色的畫成色塊，只有動作的項目 on 一律是 false
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Choice {
@@ -81,6 +88,11 @@ pub enum Control {
         key: String,
         value: String,
         enter: String,
+    },
+    /// 快捷鍵。按下去後等使用者按新的組合，送出「key=組合」；關掉時組合是空的
+    Keys {
+        key: String,
+        text: String,
     },
     Switch {
         id: String,
@@ -301,7 +313,7 @@ fn morph(from: &[Mark], to: &[Mark], k: f32) -> Vec<Mark> {
     to.iter().enumerate().map(one).collect()
 }
 
-fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
+fn arrange(view: &View, tab: usize, listen: Option<Listen>, text: &Rasterizer) -> Result<Page> {
     let look = tactical::skin();
     let (sharp, soft) = (look == Skin::Tactical, look == Skin::Soft);
     let hot = accent(look);
@@ -523,6 +535,43 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
                     x += w + GAP;
                 }
             }
+            Control::Keys { text: keys, .. } => {
+                let rect = Rect::new(CONTROL, y, KEYS, HIGH);
+                let waiting = listen.filter(|l| l.item == i);
+                let words = match waiting {
+                    Some(Listen { bad: true, .. }) => tr([
+                        "要按住 Ctrl、Alt、Shift 其中兩個",
+                        "Hold two of Ctrl, Alt, Shift",
+                        "Ctrl、Alt、Shift を二つ押す",
+                    ]),
+                    Some(_) => tr(["請按新的按鍵", "Press new keys", "新しいキーを押す"]),
+                    None if keys.is_empty() => tr(["沒有設定", "Not set", "なし"]),
+                    None => keys,
+                };
+                let (back, front) = match waiting {
+                    Some(_) => ((WHITE, 1.0), (INK, 1.0)),
+                    None if keys.is_empty() => ((WHITE, 0.09), (WHITE, 0.5)),
+                    None => ((WHITE, 0.09), (WHITE, 0.9)),
+                };
+                to.push(fill(rect, round(8.0), back.0, back.1));
+                let bar = Rect::new(rect.x, y + HIGH - 3.0, rect.w, 3.0);
+                mark(to, bar, waiting.is_some());
+                word(text, to, words, plain(13.5), (rect, true), front)?;
+                page.stops.push(Stop {
+                    rect,
+                    radius: round(8.0),
+                    spot: Spot::Item(i, 0),
+                });
+                if !keys.is_empty() {
+                    let off = Rect::new(rect.x + rect.w + GAP, y, HIGH, HIGH);
+                    word(text, to, "×", plain(17.0), (off, true), (WHITE, 0.7))?;
+                    page.stops.push(Stop {
+                        rect: off,
+                        radius: round(8.0),
+                        spot: Spot::Item(i, 1),
+                    });
+                }
+            }
             Control::Switch { on, .. } => {
                 let rect = Rect::new(CONTROL, y + 3.0, 44.0, 24.0);
                 let (back, knob, x) = match on {
@@ -612,6 +661,45 @@ fn arrange(view: &View, tab: usize, text: &Rasterizer) -> Result<Page> {
 
 // ---------- 操作 ----------
 
+/// 哪一項在等快捷鍵；bad 是剛才按的不能用
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Listen {
+    item: usize,
+    bad: bool,
+}
+
+/// 按鍵的名稱，和 global-hotkey 認得的一樣。單獨的 Ctrl 等等和不適合的回傳 None
+pub fn key_name(code: u16) -> Option<String> {
+    let one = |c: char| Some(c.to_string());
+    match VIRTUAL_KEY(code) {
+        VK_OEM_PLUS => one('='),
+        VK_OEM_MINUS => one('-'),
+        VK_OEM_COMMA => one(','),
+        VK_OEM_PERIOD => one('.'),
+        VK_OEM_1 => one(';'),
+        VK_OEM_2 => one('/'),
+        VK_OEM_3 => one('`'),
+        VK_OEM_4 => one('['),
+        VK_OEM_5 => one('\\'),
+        VK_OEM_6 => one(']'),
+        VK_OEM_7 => one('\''),
+        VK_SPACE => Some("Space".into()),
+        VK_UP => Some("Up".into()),
+        VK_DOWN => Some("Down".into()),
+        VK_LEFT => Some("Left".into()),
+        VK_RIGHT => Some("Right".into()),
+        VK_HOME => Some("Home".into()),
+        VK_END => Some("End".into()),
+        VK_PRIOR => Some("PageUp".into()),
+        VK_NEXT => Some("PageDown".into()),
+        VK_INSERT => Some("Insert".into()),
+        VIRTUAL_KEY(n @ (0x30..=0x39 | 0x41..=0x5a)) => one(n as u8 as char),
+        VIRTUAL_KEY(n @ 0x60..=0x69) => Some(format!("Num{}", n - 0x60)),
+        VIRTUAL_KEY(n @ 0x70..=0x87) => Some(format!("F{}", n - 0x6f)),
+        _ => None,
+    }
+}
+
 /// 視窗裡的狀態，不碰系統
 struct Desk {
     view: View,
@@ -626,6 +714,7 @@ struct Desk {
     focus: Option<Spot>,
     /// 打字的格子，換分頁時內容還在
     fields: Vec<Field>,
+    listen: Option<Listen>,
     /// 拖滑桿時上次送出的內容，沒變就不用再送
     sent: String,
     /// 換成現在這一頁之前的樣子，以及變了多少
@@ -651,7 +740,7 @@ enum Key {
 impl Desk {
     fn new(view: View, high: f32, text: &Rasterizer) -> Result<Self> {
         let mut desk = Self {
-            page: arrange(&view, 0, text)?,
+            page: arrange(&view, 0, None, text)?,
             view: View::default(),
             tab: 0,
             high,
@@ -659,6 +748,7 @@ impl Desk {
             down: None,
             focus: None,
             fields: Vec::new(),
+            listen: None,
             sent: String::new(),
             old: Default::default(),
             change: Tween::at(1.0),
@@ -778,7 +868,7 @@ impl Desk {
         };
         // 拖滑桿時要緊跟著滑鼠
         self.animate(now, 0.0, if sliding { 0.06 } else { 0.26 });
-        self.page = arrange(&view, self.tab, text)?;
+        self.page = arrange(&view, self.tab, self.listen, text)?;
         self.fill_fields(&view, text)?;
         self.view = view;
         // 清單變短時不要停在空白的地方
@@ -841,8 +931,60 @@ impl Desk {
         }
         self.tab = tab;
         self.scroll = Tween::default();
-        self.page = arrange(&self.view, tab, text)?;
+        self.listen = None;
+        self.page = arrange(&self.view, tab, None, text)?;
         Ok(())
+    }
+
+    /// 開始或不再等快捷鍵，畫面跟著換
+    fn hear(&mut self, listen: Option<Listen>, text: &Rasterizer, now: f64) -> Result<()> {
+        if self.listen != listen {
+            self.animate(now, 0.0, 0.2);
+            self.listen = listen;
+            self.page = arrange(&self.view, self.tab, listen, text)?;
+        }
+        Ok(())
+    }
+
+    /// 等快捷鍵時按了一個鍵，held 是 Ctrl、Alt、Shift 有沒有按著。回傳要送出的
+    fn heard(
+        &mut self,
+        code: u16,
+        held: [bool; 3],
+        text: &Rasterizer,
+        now: f64,
+    ) -> Result<Vec<String>> {
+        let Some(Listen { item, .. }) = self.listen else {
+            return Ok(Vec::new());
+        };
+        let Some(Control::Keys { key, .. }) = self.control(item) else {
+            self.hear(None, text, now)?;
+            return Ok(vec![LISTENED.into()]);
+        };
+        let key = key.clone();
+        let count = held.iter().filter(|h| **h).count();
+        let new = match VIRTUAL_KEY(code) {
+            // 先按住 Ctrl 之類的，還沒按完
+            VK_CONTROL | VK_MENU | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU
+            | VK_LSHIFT | VK_RSHIFT => return Ok(Vec::new()),
+            VK_ESCAPE => None,
+            VK_BACK | VK_DELETE if count == 0 => Some(String::new()),
+            // 只有一個的話，複製、貼上之類的會在所有程式裡失效
+            _ => match key_name(code).filter(|_| count >= 2) {
+                Some(name) => {
+                    let names = ["Ctrl+", "Alt+", "Shift+"];
+                    let held = names.iter().zip(held).filter(|n| n.1).map(|n| *n.0);
+                    Some(held.collect::<String>() + &name)
+                }
+                None => {
+                    self.hear(Some(Listen { item, bad: true }), text, now)?;
+                    return Ok(Vec::new());
+                }
+            },
+        };
+        self.hear(None, text, now)?;
+        let new = new.map(|new| format!("{key}={new}"));
+        Ok(new.into_iter().chain([LISTENED.into()]).collect())
     }
 
     /// 執行一個位置的動作，回傳要送出的內容
@@ -857,6 +999,15 @@ impl Desk {
                 Some(Control::Options(choices)) => choices.get(k).map(|c| c.id.clone()),
                 Some(Control::Rows(rows)) => rows.get(k).map(|r| r.id.clone()),
                 Some(Control::Switch { id, .. }) => Some(id.clone()),
+                Some(Control::Keys { key, .. }) if k == 1 => Some(format!("{key}=")),
+                Some(Control::Keys { .. }) => {
+                    let listen = Listen {
+                        item: i,
+                        bad: false,
+                    };
+                    self.hear(Some(listen), text, now)?;
+                    Some(LISTENING.into())
+                }
                 _ => None,
             },
         })
@@ -1316,6 +1467,16 @@ impl State {
         }
     }
 
+    /// 不等快捷鍵了；回傳剛才等的是哪一項
+    fn deafen(&mut self) -> Option<usize> {
+        let item = self.desk.listen?.item;
+        if let Err(e) = self.desk.hear(None, &self.painter.text, self.now()) {
+            eprintln!("設定視窗畫不出快捷鍵：{e}");
+        }
+        self.send(Some(LISTENED.into()));
+        Some(item)
+    }
+
     fn leave(&mut self) {
         self.leaving = true;
         self.card.go(0.0, self.now(), 0.18);
@@ -1381,6 +1542,15 @@ impl State {
     }
 
     fn key(&mut self, code: u16) -> Result<()> {
+        if self.desk.listen.is_some() {
+            let held = [VK_CONTROL, VK_MENU, VK_SHIFT];
+            let held = held.map(|k| unsafe { GetKeyState(k.0 as i32) } < 0);
+            let now = self.now();
+            for id in self.desk.heard(code, held, &self.painter.text, now)? {
+                self.send(Some(id));
+            }
+            return Ok(());
+        }
         let back = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         if self.desk.typing().is_some() && self.type_key(VIRTUAL_KEY(code))? {
             return Ok(());
@@ -1493,7 +1663,12 @@ impl Content for State {
                 SetCapture(self.hwnd);
                 let at = self.at(frame::point(l));
                 self.desk.sent.clear();
-                self.desk.down = self.desk.spot_at(at, now);
+                let waited = self.deafen();
+                // 再按一次同一格就只是取消
+                self.desk.down = self
+                    .desk
+                    .spot_at(at, now)
+                    .filter(|s| waited.is_none_or(|item| *s != Spot::Item(item, 0)));
                 if let Err(e) = self.desk.press(self.desk.down, at.0, &self.painter.text) {
                     eprintln!("設定視窗的游標放不進去：{e}");
                 }
@@ -1518,6 +1693,20 @@ impl Content for State {
                     },
                     None => {}
                 }
+            }
+            // 等快捷鍵時，按住不放送來的重複按鍵不算
+            WM_KEYDOWN if self.desk.listen.is_some() && l.0 & (1 << 30) != 0 => {}
+            // 含 Alt 的組合走這裡，不處理的話會打開系統選單
+            WM_SYSKEYDOWN if self.desk.listen.is_some() => {
+                if let Err(e) = self.key(w.0 as u16) {
+                    eprintln!("設定視窗記不了快捷鍵：{e}");
+                }
+            }
+            // 剛按完的組合會再送來一次，交給系統會發出提示音。空白鍵是系統選單
+            WM_SYSCHAR if w.0 != 0x20 => {}
+            WM_KILLFOCUS => {
+                self.deafen();
+                return None;
             }
             WM_KEYDOWN => {
                 if let Err(e) = self.key(w.0 as u16) {
@@ -1707,6 +1896,53 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_is_recorded_only_with_two_modifiers() {
+        let bench = Bench::new();
+        let text = &bench.painter.text;
+        let keys = Control::Keys {
+            key: "hotkey:lock".into(),
+            text: "Ctrl+Alt+L".into(),
+        };
+        let view = View {
+            title: "設定".into(),
+            tabs: vec![Tab {
+                name: "快捷鍵".into(),
+                items: vec![item("鎖定", keys)],
+            }],
+        };
+        let mut desk = Desk::new(view, HEIGHT, text).unwrap();
+        let spot = Spot::Item(0, 0);
+        let (none, one, two) = ([false; 3], [true, false, false], [true, false, true]);
+        let code = |c: char| c as u16;
+        let begin = |desk: &mut Desk| {
+            let id = desk.act(spot, text, 1.0).unwrap();
+            assert_eq!(id.as_deref(), Some(LISTENING));
+        };
+        begin(&mut desk);
+        // 按住 Ctrl、只有 Ctrl 的組合，都還在等
+        for (key, held) in [(VK_CONTROL.0, one), (code('C'), one), (code('C'), none)] {
+            assert!(desk.heard(key, held, text, 2.0).unwrap().is_empty());
+            assert!(desk.listen.is_some());
+        }
+        assert!(desk.listen.unwrap().bad);
+        let sent = desk.heard(VK_OEM_PLUS.0, two, text, 3.0).unwrap();
+        assert_eq!(sent, ["hotkey:lock=Ctrl+Shift+=", LISTENED]);
+        assert!(desk.listen.is_none());
+        // Esc 不改，退格是關掉
+        begin(&mut desk);
+        assert_eq!(
+            desk.heard(VK_ESCAPE.0, none, text, 4.0).unwrap(),
+            [LISTENED]
+        );
+        begin(&mut desk);
+        let sent = desk.heard(VK_BACK.0, none, text, 5.0).unwrap();
+        assert_eq!(sent, ["hotkey:lock=", LISTENED]);
+        // 旁邊的 × 也是關掉
+        let sent = desk.act(Spot::Item(0, 1), text, 6.0).unwrap();
+        assert_eq!(sent.as_deref(), Some("hotkey:lock="));
+    }
+
+    #[test]
     fn characters_sent_in_halves_are_joined() {
         let mut half = None;
         let mut feed = |units: &[u16]| -> String {
@@ -1829,6 +2065,74 @@ mod tests {
         wait();
         assert!(!panel.alive() && !unsafe { IsWindow(Some(hwnd)).as_bool() });
         assert!(picks.recv().is_err());
+    }
+
+    /// 同上，會跳出視窗：真的按下組合鍵，含 Alt 的走另一種訊息
+    #[test]
+    #[ignore]
+    fn real_shortcut() {
+        let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").into();
+        let keys = Control::Keys {
+            key: "hotkey:lock".into(),
+            text: String::new(),
+        };
+        let view = View {
+            title: "設定".into(),
+            tabs: vec![Tab {
+                name: "快捷鍵".into(),
+                items: vec![item("鎖定", keys)],
+            }],
+        };
+        let (panel, picks) = Panel::open(fonts, view).unwrap();
+        let hwnd = HWND(panel.hwnd as _);
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(500));
+        let post = |key: VIRTUAL_KEY| unsafe {
+            PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(key.0 as usize), LPARAM(0)).unwrap()
+        };
+        wait();
+        panel.front();
+        wait();
+        post(VK_TAB);
+        post(VK_TAB);
+        let time = std::time::Duration::from_secs(2);
+        for (held, expected) in [
+            ([VK_CONTROL, VK_MENU], "hotkey:lock=Ctrl+Alt+F9"),
+            ([VK_MENU, VK_SHIFT], "hotkey:lock=Alt+Shift+F9"),
+        ] {
+            post(VK_RETURN);
+            assert_eq!(picks.recv_timeout(time).as_deref(), Ok(LISTENING));
+            // 沒有在最前面的話，按鍵會送到使用者正在用的程式
+            assert_eq!(unsafe { GetForegroundWindow() }, hwnd, "視窗不在最前面");
+            let key = |key: VIRTUAL_KEY, up: bool| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: key,
+                        dwFlags: if up {
+                            KEYEVENTF_KEYUP
+                        } else {
+                            Default::default()
+                        },
+                        ..Default::default()
+                    },
+                },
+            };
+            let [a, b] = held;
+            let inputs = [
+                key(a, false),
+                key(b, false),
+                key(VK_F9, false),
+                key(VK_F9, true),
+                key(b, true),
+                key(a, true),
+            ];
+            unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+            assert_eq!(picks.recv_timeout(time).as_deref(), Ok(expected));
+            assert_eq!(picks.recv_timeout(time).as_deref(), Ok(LISTENED));
+        }
+        post(VK_ESCAPE);
+        wait();
+        assert!(!panel.alive());
     }
 
     /// 同上，會跳出視窗：真的打字進去，也試試分成兩半送來的字

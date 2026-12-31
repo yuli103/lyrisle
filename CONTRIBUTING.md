@@ -37,6 +37,7 @@ Code comments are in Traditional Chinese. Text that users see is written in Trad
 | `src-tauri/src/media.rs` | Reads Windows system media controls (SMTC), and tells YouTube Music apart from other videos in the browser |
 | `src-tauri/src/window.rs` | The window itself: position, dragging, resizing and click-through |
 | `src-tauri/src/drag.rs` | Moving the window with the right mouse button |
+| `src-tauri/src/hotkeys.rs` | Keyboard shortcuts: the defaults, what the user changed, and registering them |
 | `src-tauri/src/tray.rs` | Tray menu |
 | `src-tauri/src/preferences.rs` | Which settings the Settings window has, and how they are applied |
 | `src-tauri/src/finder.rs` | The Find lyrics window: searching by hand and importing LRC files |

@@ -1,6 +1,10 @@
 //! 視窗裡每個東西的位置。單位是縮放前的 px，只看視窗大小與狀態，不碰繪製。
 
-use crate::render::{lang::tr, painter::Rect};
+use crate::{
+    hotkeys,
+    render::{lang::tr, painter::Rect, say},
+    settings::Settings,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
@@ -69,20 +73,82 @@ impl Tool {
         )
     }
 
-    pub fn tip(self) -> &'static str {
+    /// 滑鼠停在按鈕上的說明，快捷鍵照設定寫；關掉的就不寫
+    pub fn tip(self, s: &Settings) -> String {
+        let keys = match self {
+            Tool::Exit => "Esc",
+            _ => hotkeys::keys(s, self.command()),
+        };
+        if self == Tool::Lock {
+            let text = tr([
+                "鎖定後滑鼠會穿透，按住右鍵仍可拖動；",
+                "Lock: clicks pass through, and you can still drag with the right button. ",
+                "ロック中はクリックが後ろに届きます。右ボタンでドラッグは可能。",
+            ]);
+            let how = match keys {
+                "" => tr([
+                    "點系統匣圖示解鎖",
+                    "Click the tray icon to unlock",
+                    "解除は通知領域のアイコンをクリック",
+                ])
+                .to_string(),
+                _ => say!("按 {keys} 解鎖", "{keys} unlocks", "解除は {keys}"),
+            };
+            return format!("{text}{how}");
+        }
+        match (self.words(), keys) {
+            (words, "") => words.into(),
+            (words, _) => say!("{words}（{keys}）", "{words} ({keys})", "{words}（{keys}）"),
+        }
+    }
+
+    fn words(self) -> &'static str {
         match self {
-            Tool::Smaller => tr(["字縮小，按住可連續調整（Ctrl+Alt+-）", "Smaller text. Hold to keep going (Ctrl+Alt+-)", "文字を小さく。押し続けると連続で変わります（Ctrl+Alt+-）"]),
-            Tool::Bigger => tr(["字放大，按住可連續調整（Ctrl+Alt+=）", "Larger text. Hold to keep going (Ctrl+Alt+=)", "文字を大きく。押し続けると連続で変わります（Ctrl+Alt+=）"]),
-            Tool::Later => tr(["歌詞延後，按住可連續調整（Ctrl+Alt+,）", "Lyrics later. Hold to keep going (Ctrl+Alt+,)", "歌詞を遅く。押し続けると連続で変わります（Ctrl+Alt+,）"]),
-            Tool::Earlier => tr(["歌詞提前，按住可連續調整（Ctrl+Alt+.）", "Lyrics earlier. Hold to keep going (Ctrl+Alt+.)", "歌詞を早く。押し続けると連続で変わります（Ctrl+Alt+.）"]),
+            Tool::Smaller => tr([
+                "字縮小，按住可連續調整",
+                "Smaller text. Hold to keep going",
+                "文字を小さく。押し続けると連続で変わります",
+            ]),
+            Tool::Bigger => tr([
+                "字放大，按住可連續調整",
+                "Larger text. Hold to keep going",
+                "文字を大きく。押し続けると連続で変わります",
+            ]),
+            Tool::Later => tr([
+                "歌詞延後，按住可連續調整",
+                "Lyrics later. Hold to keep going",
+                "歌詞を遅く。押し続けると連続で変わります",
+            ]),
+            Tool::Earlier => tr([
+                "歌詞提前，按住可連續調整",
+                "Lyrics earlier. Hold to keep going",
+                "歌詞を早く。押し続けると連続で変わります",
+            ]),
             Tool::Font => tr(["換字體", "Change font", "フォントを変更"]),
-            Tool::Next => tr(["換歌詞：歌詞不對時換成下一份，會記住你選的", "Change lyrics: try the next match if these are wrong. Your choice is remembered", "歌詞を変更：違うときは次の候補に替えます。選んだものは記憶します"]),
-            Tool::Lock => tr(["鎖定後滑鼠會穿透，按住右鍵仍可拖動；按 Ctrl+Alt+L 解鎖", "Lock: clicks pass through, and you can still drag with the right button. Ctrl+Alt+L unlocks", "ロック中はクリックが後ろに届きます。右ボタンでドラッグは可能。解除は Ctrl+Alt+L"]),
-            Tool::Fullscreen => tr(["全螢幕（Ctrl+Alt+F），也可以在歌詞上連按兩下", "Full screen (Ctrl+Alt+F), or double-click the lyrics", "全画面（Ctrl+Alt+F）。歌詞をダブルクリックしても切り替わります"]),
-            Tool::Exit => tr(["離開全螢幕（Esc）", "Leave full screen (Esc)", "全画面を終了（Esc）"]),
+            Tool::Next => tr([
+                "換歌詞：歌詞不對時換成下一份，會記住你選的",
+                "Change lyrics: try the next match if these are wrong. Your choice is remembered",
+                "歌詞を変更：違うときは次の候補に替えます。選んだものは記憶します",
+            ]),
+            // 說明要接著寫怎麼解鎖，在 tip 裡
+            Tool::Lock => "",
+            Tool::Fullscreen => tr([
+                "全螢幕，也可以在歌詞上連按兩下",
+                "Full screen, or double-click the lyrics",
+                "全画面。歌詞のダブルクリックでも切り替え",
+            ]),
+            Tool::Exit => tr(["離開全螢幕", "Leave full screen", "全画面を終了"]),
             Tool::Settings => tr(["設定", "Settings", "設定"]),
-            Tool::Island => tr(["靈動島：固定到螢幕正上方（Ctrl+Alt+I）", "Island: pin to the top of the screen (Ctrl+Alt+I)", "アイランド表示：画面の上端に固定（Ctrl+Alt+I）"]),
-            Tool::Undock => tr(["回到歌詞視窗（Ctrl+Alt+I）", "Back to the lyrics window (Ctrl+Alt+I)", "歌詞ウィンドウに戻す（Ctrl+Alt+I）"]),
+            Tool::Island => tr([
+                "靈動島：固定到螢幕正上方",
+                "Island: pin to the top of the screen",
+                "アイランド表示：画面の上端に固定",
+            ]),
+            Tool::Undock => tr([
+                "回到歌詞視窗",
+                "Back to the lyrics window",
+                "歌詞ウィンドウに戻す",
+            ]),
             Tool::Fold { open: true, .. } => tr(["收起封面", "Hide the cover", "ジャケットを隠す"]),
             Tool::Fold { .. } => tr(["顯示封面", "Show the cover", "ジャケットを表示"]),
         }

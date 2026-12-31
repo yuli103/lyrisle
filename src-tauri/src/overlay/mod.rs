@@ -715,7 +715,11 @@ impl Overlay {
         Hits {
             bar: Some(px(&area)),
             song: bar.song.as_ref().map(px),
-            buttons: bar.buttons.iter().map(|b| (px(&b.1), b.0.tip())).collect(),
+            buttons: bar
+                .buttons
+                .iter()
+                .map(|b| (px(&b.1), b.0.tip(&self.scene.settings)))
+                .collect(),
             grip: px(&self.scene.view().grip()),
             layout: self.scene.settings.layout,
             full: self.scene.settings.fullscreen,

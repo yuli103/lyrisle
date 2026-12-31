@@ -5,6 +5,7 @@ mod artwork;
 mod autostart;
 mod drag;
 mod finder;
+mod hotkeys;
 mod media;
 mod net;
 mod overlay;
@@ -24,19 +25,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Manager, RunEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use window::{Handlers, Window};
-
-pub(crate) const HOTKEYS: [(&str, &str); 8] = [
-    ("fullscreen", "Ctrl+Alt+F"),
-    ("island", "Ctrl+Alt+I"),
-    ("lock", "Ctrl+Alt+L"),
-    ("visible", "Ctrl+Alt+H"),
-    ("bigger", "Ctrl+Alt+="),
-    ("smaller", "Ctrl+Alt+-"),
-    ("earlier", "Ctrl+Alt+."),
-    ("later", "Ctrl+Alt+,"),
-];
 
 pub(crate) struct App {
     dir: PathBuf,
@@ -201,6 +190,11 @@ pub(crate) fn run_command(app: &AppHandle, name: &str) {
             let at = fonts.iter().position(|(_, font)| *font == s.font);
             s.font = fonts[at.map_or(0, |i| (i + 1) % fonts.len())].1.into();
         })),
+        "resetHotkeys" => {
+            update(app, |s| s.hotkeys.clear());
+            hotkeys::register(app);
+            refresh_tray(app);
+        }
         "resetPosition" => {
             let small = state.settings().mode() == Mode::Window;
             let next = update(app, |s| {
@@ -300,24 +294,6 @@ fn spawn_saver(app: AppHandle, changes: mpsc::Receiver<()>) {
     });
 }
 
-fn register_hotkeys(app: &AppHandle) {
-    let mut taken = Vec::new();
-    for (name, keys) in HOTKEYS {
-        let result = app
-            .global_shortcut()
-            .on_shortcut(keys, move |app, _, event| {
-                if event.state == ShortcutState::Pressed {
-                    run_command(app, name);
-                }
-            });
-        if let Err(e) = result {
-            eprintln!("快捷鍵 {keys} 無法使用：{e}");
-            taken.push(name);
-        }
-    }
-    *lock(&app.state::<App>().taken) = taken;
-}
-
 fn create_window(app: &AppHandle, overlay: mpsc::Sender<Event>) -> windows::core::Result<Window> {
     let app = app.clone();
     Window::create(move || {
@@ -400,7 +376,7 @@ pub fn run() {
             let _ = app.state::<App>().save.send(());
             drag::watch(window.handle);
             tray::create(&handle)?;
-            register_hotkeys(&handle);
+            hotkeys::register(&handle);
             refresh_tray(&handle);
             overlay::spawn(overlay::Setup {
                 app: handle.clone(),
@@ -438,20 +414,4 @@ pub fn run() {
             } => api.prevent_exit(),
             _ => {}
         });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hotkeys_are_valid() {
-        for (_, keys) in HOTKEYS {
-            assert!(
-                keys.parse::<tauri_plugin_global_shortcut::Shortcut>()
-                    .is_ok(),
-                "{keys}"
-            );
-        }
-    }
 }

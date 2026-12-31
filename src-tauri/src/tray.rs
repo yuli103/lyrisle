@@ -1,7 +1,7 @@
 //! 系統匣的圖示和右鍵選單。只放常用的，其他設定在設定視窗（preferences.rs）。
 
 use crate::{
-    lock,
+    hotkeys, lock,
     overlay::Report,
     render::{
         lang::tr,
@@ -10,7 +10,7 @@ use crate::{
         tactical::{self, Skin},
     },
     settings::{Mode, Settings},
-    window, App, HOTKEYS,
+    window, App,
 };
 use std::sync::Mutex;
 use tauri::{
@@ -134,13 +134,10 @@ fn playing(status: &Report) -> &str {
     ]))
 }
 
-/// 快捷鍵；被其他程式占用時直接說明
-pub fn hotkey(id: &str, taken: &[&str]) -> String {
-    let keys = HOTKEYS
-        .iter()
-        .find(|(name, _)| *name == id)
-        .map_or("", |(_, keys)| keys);
-    if taken.contains(&id) {
+/// 顯示用的快捷鍵：關掉的是空字串，被其他程式占用時直接說明
+fn hotkey(s: &Settings, id: &str, taken: &[&str]) -> String {
+    let keys = hotkeys::keys(s, id);
+    if taken.contains(&id) && !keys.is_empty() {
         say!(
             "{keys}（被占用）",
             "{keys} (used by another app)",
@@ -158,7 +155,7 @@ fn menu(s: &Settings, status: &Report, taken: &[&str], visible: bool, screens: b
         ..Default::default()
     };
     let keyed = |id: &'static str, label: [&'static str; 3]| Row {
-        keys: hotkey(id, taken),
+        keys: hotkey(s, id, taken),
         ..row(id, tr(label))
     };
     let full = if s.fullscreen {
@@ -332,6 +329,9 @@ mod tests {
         assert_eq!(version_label(&s(None, 2)), "（共 2 份）");
         assert_eq!(version_label(&s(None, 0)), "");
         assert_eq!(shorten("一二三四", 3), "一二…");
-        assert_eq!(hotkey("lock", &["lock"]), "Ctrl+Alt+L（被占用）");
+        let mut s = Settings::default();
+        assert_eq!(hotkey(&s, "lock", &["lock"]), "Ctrl+Alt+L（被占用）");
+        hotkeys::set(&mut s, "lock", "");
+        assert_eq!(hotkey(&s, "lock", &["lock"]), "");
     }
 }

@@ -1,7 +1,7 @@
 //! 設定的內容與存檔。
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 pub const MIN_FONT: u32 = 10;
 pub const MAX_FONT: u32 = 96;
@@ -91,6 +91,8 @@ pub struct Settings {
     pub soft: bool,
     /// 設定、選單、更新和安裝的畫面：tactical、soft（戰術玻璃）或 glass（液態玻璃）；安裝程式也會讀
     pub panels: String,
+    /// 改過的快捷鍵，沒改的不記；空字串是關掉。預設的在 hotkeys.rs
+    pub hotkeys: BTreeMap<String, String>,
     /// 永遠在其他視窗的上面
     pub always_on_top: bool,
     /// 歌詞旁邊的小字：中文翻譯、羅馬拼音
@@ -134,6 +136,7 @@ impl Default for Settings {
             tactical: true,
             soft: false,
             panels: "tactical".into(),
+            hotkeys: BTreeMap::new(),
             always_on_top: true,
             translation: true,
             roman: false,

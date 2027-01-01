@@ -2037,7 +2037,7 @@ fn showcase() {
     };
     let kai = Settings {
         font: "kai".into(),
-        ..glass(Layout::Classic, false, 36)
+        ..glass(Layout::Classic, false, 30)
     };
     let tate = glass(Layout::Mincho, true, 44);
     let full = Settings {

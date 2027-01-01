@@ -102,6 +102,10 @@ Browsers do not say which site is playing, so the app treats square covers as so
 
 Games in exclusive full screen cover the lyrics. Switch the game to borderless window mode.
 
+**The island does not respond while another app is in full screen.**
+
+This is on purpose, so a stray click cannot pull you out of a game. Clicks go straight to the app behind, and the island works again when you leave full screen. To hide the lyrics instead, open Settings, go to General, then More settings, and set Full-screen apps to Hide.
+
 **The lyrics are missing from my screenshot.**
 
 With refractive glass, the small window does not appear in screenshots, recordings or screen sharing. Use the plain material or full screen instead.

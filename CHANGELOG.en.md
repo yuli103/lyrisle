@@ -2,7 +2,7 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
-## Unreleased
+## 2.3.1
 
 - Text size is now set right on the lyrics. The window, full screen, and the island each have a text size button that turns the row of buttons into a slider, with changes shown as you drag. Each one remembers its own size. The three size sliders in Settings are gone; `Ctrl+Alt+=` and `Ctrl+Alt+-` work as before.
 - Text in the small window grows and shrinks with the window. The first time you open this version, it looks the same size as before.
@@ -11,6 +11,7 @@ English notes start with the first version that has an English interface. Earlie
 - Changing, searching again, and finding or importing lyrics in the tray menu are now one Change lyrics window. The button on the lyrics still moves to the next match with one click.
 - When a vertical window gets narrow, its buttons wrap into several rows instead of disappearing.
 - You no longer have to go to the tray to unlock: rest the mouse on the window or the island for a moment and an Unlock button appears. Only the button takes clicks, everything else still passes through, and it goes away after a few seconds if you leave it alone.
+- Fixed overlapping text in the window. Long lyrics no longer run into the time and line number at the bottom of a horizontal window, and the arrow that folds the cover no longer covers the labels at the top of a vertical one.
 
 ## 2.3.0
 

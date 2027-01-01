@@ -36,23 +36,23 @@ Press `Ctrl+Alt+I` to tuck the lyrics into the top of the screen, showing only t
 
 ## Stays out of your way
 
-Lock the lyrics and clicks pass straight through to the window behind. When you want to sit back and listen, press `Ctrl+Alt+F` for full screen, with the album cover alongside if you like.
+Lock the lyrics and clicks pass straight through to the window behind. To unlock, rest the mouse on the lyrics for a moment and click the Unlock button that appears. When you want to sit back and listen, press `Ctrl+Alt+F` for full screen, with the album cover alongside if you like.
 
 ## Make it yours
 
-Adjust the font, size, color, material and timing, and see each change right away. Some songs have Chinese translations and romanization (translations are off by default outside Chinese). The interface is available in English, Japanese and Traditional Chinese.
+Adjust the font, color, material and timing, and see each change right away. Set the text size right on the lyrics: the text size button turns the row of buttons into a slider, and the window, full screen and the island each remember their own size. Some songs have Chinese translations and romanization (translations are off by default outside Chinese). The interface is available in English, Japanese and Traditional Chinese.
 
 <img src="images/industrial-settings-en.png" alt="The Appearance page in Settings" width="440">
 
 ## A tactical look
 
-Frames, track numbers, hazard stripes, contour lines and a timeline give the lyrics the feel of a field terminal. Every mark on the timeline is a line of the song. Settings and menus share the same style. In Settings under Appearance, you can switch the lyrics to a plain look and the windows to liquid glass that lets the desktop show through.
+Frames, track numbers, hazard stripes, contour lines and a timeline give the lyrics the feel of a field terminal. Every mark on the timeline is a line of the song. Settings and menus share the same style. Under Style on the Appearance page in Settings, you can switch to plain lyrics with liquid glass windows that let the desktop show through. To give lyrics and windows different styles, open More settings on the same page.
 
 <img src="images/industrial-tate.png" alt="Full-screen lyrics with a framed cover, a track number and a timeline" width="100%">
 
 ## Tactical glass
 
-The same numbers, labels and timeline on rounded, blurred glass that takes on the color of the album cover, with a single yellow accent. The current line is larger, and lines further away fade into a blur. Pick it in Settings under Appearance. The tray icon changes with the style you choose for windows.
+The same numbers, labels and timeline on rounded, blurred glass that takes on the color of the album cover, with a single yellow accent. The current line is larger, and lines further away fade into a blur. Pick it under Style on the Appearance page in Settings. The tray icon changes with the style you choose for windows.
 
 <img src="images/soft-glass-fullscreen.png" alt="Tactical glass in full screen, with left-aligned lyrics and a glowing cover" width="100%">
 
@@ -79,20 +79,20 @@ The installer is not code-signed, so Windows may show a warning. Click "More inf
 | Resize | Drag any side or corner |
 | Full screen | `Ctrl+Alt+F`, `Esc` to leave |
 | Island mode | `Ctrl+Alt+I` |
-| Lock / unlock | `Ctrl+Alt+L`, or click the tray icon |
+| Lock / unlock | `Ctrl+Alt+L`, or click the tray icon. To unlock, you can also rest the mouse on the lyrics and click Unlock |
 | Show / hide | `Ctrl+Alt+H` |
-| Larger / smaller text | `Ctrl+Alt+=` / `Ctrl+Alt+-` |
+| Larger / smaller text | Click the text size button on the lyrics and drag the slider, or press `Ctrl+Alt+=` / `Ctrl+Alt+-` |
 | Lyrics 0.1 s earlier / later | `Ctrl+Alt+.` / `Ctrl+Alt+,` |
 | Change language | Settings > General > Language |
 | Everything else | Right-click the tray icon and choose Settings |
 
-These are the default keys. You can change them or turn them off in Settings > Shortcuts.
+These are the default keys. You can change them or turn them off in Settings > General > More settings.
 
 ## Questions
 
 **The lyrics are wrong or missing.**
 
-Click the change lyrics button to try the next match. If none of them fit, right-click the tray icon and choose "Find or import lyrics" to search by title and artist, or to import your own LRC file. The app remembers your choice for each song. Lyrics come from public databases, and some songs are not in them.
+Click the change lyrics button to try the next match. If none of them fit, right-click the tray icon and choose "Change lyrics" to search by title and artist, or to import your own LRC file. The app remembers your choice for each song. Lyrics come from public databases, and some songs are not in them.
 
 **Lyrics don't appear for YouTube Music.**
 

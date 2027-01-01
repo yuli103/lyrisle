@@ -40,7 +40,7 @@ Code comments are in Traditional Chinese. Text that users see is written in Trad
 | `src-tauri/src/hotkeys.rs` | Keyboard shortcuts: the defaults, what the user changed, and registering them |
 | `src-tauri/src/tray.rs` | Tray menu |
 | `src-tauri/src/preferences.rs` | Which settings the Settings window has, and how they are applied |
-| `src-tauri/src/finder.rs` | The Find lyrics window: searching by hand and importing LRC files |
+| `src-tauri/src/finder.rs` | The Change lyrics window: moving to the next match, searching by hand and importing LRC files |
 | `src-tauri/src/autostart.rs` | Starting with Windows |
 | `src-tauri/src/update.rs` | Checking for and downloading new versions, and showing what's new |
 | `scripts/build.js` | Builds the installer |

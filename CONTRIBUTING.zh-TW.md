@@ -38,7 +38,7 @@ cd src-tauri && cargo test --workspace
 | `src-tauri/src/hotkeys.rs` | 快捷鍵：預設值、使用者改過的，以及向系統登記 |
 | `src-tauri/src/tray.rs` | 系統匣選單 |
 | `src-tauri/src/preferences.rs` | 設定視窗裡有哪些設定，以及怎麼套用 |
-| `src-tauri/src/finder.rs` | 「找歌詞」視窗：手動搜尋和匯入 LRC 檔 |
+| `src-tauri/src/finder.rs` | 「換歌詞」視窗：換下一份、手動搜尋和匯入 LRC 檔 |
 | `src-tauri/src/autostart.rs` | 開機時自動啟動 |
 | `src-tauri/src/update.rs` | 檢查、下載新版，顯示更新內容 |
 | `scripts/build.js` | 打包安裝檔 |

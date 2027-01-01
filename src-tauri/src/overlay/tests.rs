@@ -1033,6 +1033,21 @@ fn the_island_opens_under_the_mouse_and_never_jumps() {
     s.point(Some((390.0, small.y + 10.0)), START + 8.9);
     walk(&bench, &mut s, CANVAS, (8.9, 9.8), &mut smooth);
     assert!(!s.on_island() && s.island.rect.h < small.h + 1.0);
+
+    // 鎖定時停久了會有解鎖按鈕；其他程式全螢幕時不出現，解鎖了也點不到
+    assert!(s.unlock.visible());
+    s.yielding = true;
+    walk(&bench, &mut s, CANVAS, (9.8, 10.8), &mut smooth);
+    assert!(!s.unlock.visible() && !s.on_unlock());
+
+    // 沒鎖定但其他程式全螢幕時，一樣穿透、不展開
+    s.settings.locked = false;
+    walk(&bench, &mut s, CANVAS, (10.8, 11.8), &mut smooth);
+    assert!(!s.on_island() && s.island.rect.h < small.h + 1.0);
+    // 離開全螢幕就恢復
+    s.yielding = false;
+    walk(&bench, &mut s, CANVAS, (11.8, 12.8), &mut smooth);
+    assert!(s.on_island() && s.island.rect.h > small.h + 60.0);
 }
 
 #[test]

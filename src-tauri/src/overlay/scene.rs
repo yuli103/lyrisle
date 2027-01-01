@@ -70,6 +70,8 @@ pub struct Scene {
     pub(super) pointed: f64,
     pub(super) unlock: Unlock,
     pub(super) pressed: Option<(Tool, f64)>,
+    /// 其他程式全螢幕，靈動島讓滑鼠穿過去，免得點到後遊戲跳出全螢幕
+    pub yielding: bool,
     /// 正在調字級，工具列換成滑桿
     pub(super) sizing: bool,
     pub toolbar: Toolbar,
@@ -260,6 +262,7 @@ impl Scene {
             pointed: 0.0,
             unlock: Unlock::default(),
             pressed: None,
+            yielding: false,
             sizing: false,
             toolbar: Toolbar::default(),
             arranged: None,

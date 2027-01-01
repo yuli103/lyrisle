@@ -100,6 +100,8 @@ pub struct Hits {
     pub idle: bool,
     /// 工具列換成滑桿時，點歌詞是要收起它，不是拖曳視窗
     pub modal: bool,
+    /// 點了也不搶走焦點，正在全螢幕的遊戲才不會跳出來
+    pub passive: bool,
 }
 
 impl Hits {
@@ -945,6 +947,9 @@ impl State {
                 let _ = PostMessageW(Some(hwnd), SETTLED, WPARAM(0), LPARAM(0));
             }
             SETTLED => self.settle(hwnd),
+            WM_MOUSEACTIVATE if self.hits().passive => {
+                return Some(LRESULT(MA_NOACTIVATE as isize))
+            }
             WM_SETCURSOR => {
                 self.update_cursor(hwnd);
                 return Some(LRESULT(1));

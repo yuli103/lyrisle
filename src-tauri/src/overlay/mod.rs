@@ -681,20 +681,22 @@ impl Overlay {
             return;
         }
         self.others.check_at = now + 1.0;
-        // 改了解析度、縮放比例或工作列的位置，靈動島要跟著回到正上方
-        if self.mode == Mode::Island {
-            if let Some(dock) = self.window.here().map(|m| m.dock()) {
-                if self.window.bounds() != Some(dock) {
-                    let _ = self.window.put(dock);
-                }
-            }
-        }
         let hide = self.scene.settings.other_fullscreen == "hide";
         // 自己占滿螢幕時不用讓
         let covered = match self.scene.settings.fullscreen {
             true => Covered::None,
             false => self.window.covered(),
         };
+        // 改了解析度、縮放比例或工作列的位置，靈動島要跟著回到正上方。
+        // 獨佔全螢幕的遊戲蓋在上面時先不動，免得打擾它，之後再回去
+        if self.mode == Mode::Island && covered != Covered::Above {
+            if let Some(dock) = self.window.here().map(|m| m.dock()) {
+                if self.window.bounds() != Some(dock) {
+                    let _ = self.window.put(dock);
+                }
+            }
+        }
+        self.scene.yielding = self.mode == Mode::Island && covered != Covered::None;
         let visible = self.window.visible();
         match self.others.step(covered != Covered::None, hide, visible) {
             Step::Hide => self.vanish(now),
@@ -702,12 +704,9 @@ impl Overlay {
                 self.window.show();
                 self.appear(now);
             }
-            Step::Stay => {
-                if visible && self.scene.settings.always_on_top && covered == Covered::Above {
-                    self.window.raise();
-                }
-                return;
-            }
+            // 被全螢幕的程式蓋住時不搶回最上層：獨佔全螢幕的遊戲會因此縮下去，
+            // 使用者回到遊戲後又搶一次，就一直跳出來。要看歌詞可以自己叫出來
+            Step::Stay => return,
         }
         crate::refresh_tray(&self.app);
     }
@@ -762,6 +761,7 @@ impl Overlay {
                 buttons: self.scene.unlock.target().into_iter().map(tip).collect(),
                 layout: self.scene.settings.layout,
                 modal: true,
+                passive: self.mode == Mode::Island,
                 ..Default::default()
             };
         }
@@ -787,6 +787,7 @@ impl Overlay {
             full: self.scene.settings.fullscreen,
             idle: self.scene.idle(now),
             modal: self.scene.sizing(),
+            passive: self.mode == Mode::Island,
         }
     }
 }

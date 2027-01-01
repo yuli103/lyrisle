@@ -2,6 +2,11 @@
 
 English notes start with the first version that has an English interface. Earlier versions are in CHANGELOG.md.
 
+## Unreleased
+
+- Fixed games in exclusive full screen, such as League of Legends, dropping out of full screen on their own. Lyrisle no longer moves itself back on top every second while a game covers it. Lyrics stay hidden behind these games, so switch the game to borderless window mode to see them.
+- While another app is in full screen, clicks now pass straight through the island without locking it first. It works normally again when you leave full screen. Clicking the island no longer takes focus from the window you are using.
+
 ## 2.3.1
 
 - Text size is now set right on the lyrics. The window, full screen, and the island each have a text size button that turns the row of buttons into a slider, with changes shown as you drag. Each one remembers its own size. The three size sliders in Settings are gone; `Ctrl+Alt+=` and `Ctrl+Alt+-` work as before.

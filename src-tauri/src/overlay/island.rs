@@ -93,7 +93,7 @@ impl Scene {
         let unlocked = !self.settings.locked;
         let over = |(x, y)| self.island.rect.contains(x, y);
         // 按著的時候也算，放開才收得到
-        unlocked && (self.pressed.is_some() || self.pointer.is_some_and(over))
+        unlocked && (self.pressed.is_some() || !self.yielding && self.pointer.is_some_and(over))
     }
 
     pub(super) fn island(
@@ -163,7 +163,7 @@ impl Scene {
             self.island.over = None;
         }
         let held = self.island.over.is_some_and(|o| now - o >= OPEN);
-        let open = held && !self.settings.locked;
+        let open = held && !self.settings.locked && !self.yielding;
         self.sizing &= open;
         let hidden = !held
             && match self.settings.island_hide.as_str() {
@@ -484,7 +484,8 @@ impl Scene {
             ..b
         });
         // 收在螢幕上面時沒有東西可以停
-        let unseen = self.island.tuck.get(now) > 0.0;
+        // 讓開時解鎖了也點不到，不用出現
+        let unseen = self.island.tuck.get(now) > 0.0 || self.yielding;
         self.follow_unlock(text, rect, (rect.y + rect.h, true), unseen, now);
         let bar = bar.or_else(|| self.unlock_bar(now));
 
